@@ -45,6 +45,10 @@ const INSTRUCTIONS =
     "capabilities, routes, exports, imports, env reads, network/filesystem/process/crypto calls). " +
     "Prefer analyze_file or analyze_directory over reading raw source when you only need structure " +
     "or risk, then read the raw source of the files that matter. Supported: JavaScript (.js, .mjs, .cjs, .jsx), TypeScript (.ts, .mts, .cts, .tsx), Python (.py, .pyi) and Rust (.rs); the language is picked from the file extension. " +
+    "Shell, PowerShell, batch, Ruby, Perl and PHP scripts (.sh, .ps1, .bat, .cmd, .rb, .pl, .php, ...) and build/install files without an extension " +
+    "(Makefile, configure, install, Dockerfile, ...) are analyzed too, with language \"unknown\" and analysisStatus \"incomplete\": " +
+    "they are checked with text patterns (curl | sh, reverse shells, sending env or tokens, rm -rf, chmod +x), never rated low, " +
+    "and a forbidden entry there is a reason not to run the script. " +
     "Rely on analysisStatus, world.risk, forbidden and facts; analysisStatus \"incomplete\" means the file did not parse cleanly. " +
     "analyze_directory lists such files separately in 'incomplete'; their low risk is not evidence of safety. " +
     "Suggested order: analyze_directory first; if it has a 'warning' (truncated with 'notScanned' files past max_files, or timedOut), " +
@@ -169,14 +173,17 @@ function createServer(options = {}) {
     }, auditor("analyze_code", { code, target, language })));
 
     server.registerTool("analyze_file", {
-        title: "Analyze a JavaScript, TypeScript, Python or Rust file",
+        title: "Analyze a source file or script",
         description:
             "Read one .js/.mjs/.cjs/.jsx/.ts/.mts/.cts/.tsx/.py/.pyi/.rs file inside the allowed folders and return its compact structural IR; " +
             "the language comes from the extension.\n" +
+            "Scripts (.sh, .bash, .zsh, .ps1, .bat, .cmd, .rb, .pl, .php, .mk, ...) and Makefile, configure, install, " +
+            "setup, bootstrap, build, Dockerfile, Justfile, Rakefile are read too: language \"unknown\", analysisStatus \"incomplete\", risk from text patterns " +
+            "(critical for curl | sh, reverse shells, sending env or tokens; listed in forbidden), never low.\n" +
             "Returns: " + IR_SHAPE + "; analysisStatus \"incomplete\" means it did not parse cleanly, so a low risk is not evidence of safety.\n" +
             "sha256 is the SHA-256 of the exact bytes analyzed: before running or relying on the file, check it still has this hash.\n" +
             `path is absolute or relative to an allowed folder (refused as ambiguous when it exists in more than one). Refused: files over ${limits.maxFileBytes} bytes, outside the allowed folders ` +
-            "or with another extension.\n" +
+            "or of another type (README, JSON, ...).\n" +
             RISK_NOTE + "\n" +
             "Use for one file you need in full. For a folder use analyze_directory (one short entry per file, highest risk first); " +
             "for source that is not on disk use analyze_code.\n" +
@@ -184,16 +191,17 @@ function createServer(options = {}) {
         inputSchema: {
             path: z.string().min(1).describe("File path, absolute or relative to an allowed folder; with several folders pass the full path from analyze_directory")
         },
-        annotations: { title: "Analyze a JavaScript, TypeScript, Python or Rust file", ...READ_ONLY }
+        annotations: { title: "Analyze a source file or script", ...READ_ONLY }
     }, async ({ path }) => {
         const hashes = auditLog.active ? new Map() : null;
         return guarded(async () => analyzeFile(path, await allowedRoots(), { ...limits, excluder, hashes }), auditor("analyze_file", { path, hashes }));
     });
 
     server.registerTool("analyze_directory", {
-        title: "Analyze a folder of JavaScript, TypeScript, Python and Rust files",
+        title: "Analyze a folder of source files and scripts",
         description:
-            "Scan a folder inside the allowed folders: one short entry per JavaScript, TypeScript, Python or Rust file, " +
+            "Scan a folder inside the allowed folders: one short entry per JavaScript, TypeScript, Python or Rust file " +
+            "and per script or build file (.sh, .ps1, .bat, .rb, .pl, .php, Makefile, configure, install, Dockerfile, ...; language \"unknown\", listed in incomplete, with forbidden), " +
             "highest risk first, plus riskCounts and statusCounts.\n" +
             "With several allowed folders every path in the answer is a full path and allowedFolders lists the folders.\n" +
             "Parameters: path defaults to the first allowed folder (otherFolders lists any others, not scanned); recursive defaults to true, false scans only the top level; " +
@@ -218,7 +226,7 @@ function createServer(options = {}) {
             detail: z.enum(["summary", "full"]).optional()
                 .describe("\"summary\" (default): short entries; \"full\": all facts per file, much larger")
         },
-        annotations: { title: "Analyze a folder of JavaScript, TypeScript, Python and Rust files", ...READ_ONLY }
+        annotations: { title: "Analyze a folder of source files and scripts", ...READ_ONLY }
     }, async ({ path, max_files, recursive, detail }) => {
         const hashes = auditLog.active ? new Map() : null;
         return guarded(async () => analyzeDirectory(path ?? ".", await allowedRoots(), {

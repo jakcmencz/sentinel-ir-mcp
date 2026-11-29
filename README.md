@@ -42,19 +42,43 @@ source only of the files that matter.
 **Supported:** JavaScript (`.js`, `.mjs`, `.cjs`, `.jsx`; `.jsx` since 0.5.8), TypeScript (`.ts`, `.mts`,
 `.cts`, `.tsx`; since 0.2.0), Python (`.py`, `.pyi`; since 0.3.0) and Rust
 (`.rs`; since 0.5.0). The
-language is picked from the file extension, so `analyze_file` refuses a file
-without one (a shell script, `Makefile`); `analyze_code` also takes `target`
+language is picked from the file extension. **Scripts** (since 0.5.24):
+`analyze_file` and `analyze_directory` also read shell, PowerShell, batch,
+Ruby, Perl and PHP scripts (`.sh`, `.bash`, `.zsh`, `.ksh`, `.fish`,
+`.command`, `.ps1`, `.psm1`, `.bat`, `.cmd`, `.rb`, `.pl`, `.php`, `.mk`) and
+build or install files without an extension (`Makefile`, `GNUmakefile`,
+`configure`, `install`, `setup`, `bootstrap`, `build`, `Dockerfile`,
+`Containerfile`, `Justfile`, `Rakefile`). They come back as language
+`unknown`, `analysisStatus: "incomplete"`, checked with text patterns:
+`curl … | sh`, reverse shells, sending `env` or tokens and `system(…)` are
+`critical` and in `forbidden`, `rm -rf` and `chmod +x` are `high`, anything
+else at least `medium`. Other files without an extension are not read.
+`analyze_code` also takes `target`
 or an explicit `language` (`javascript`/`js`, `typescript`/`ts`, `tsx`,
 `python`/`py`, `rust`/`rs`; case-insensitive since 0.5.10). Every result carries `language` and
 `analysisStatus`; a file that does not parse cleanly (including JSX in a `.ts`
 file) is `"incomplete"`, and a low risk on an incomplete result is not evidence
-of safety. Other languages are not supported yet. What is detected in Python
+of safety. Other languages are parsed only by these text patterns. What is detected in Python
 and Rust (and what is not) is listed in the
 [sentinel-ir README](https://gitlab.com/jakubrojicek11/sentinel-ir#python).
 
 ## What's new
 
 Older versions: [CHANGELOG.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/CHANGELOG.md).
+
+**0.5.24** fixes from the 0.5.23 test with real agents:
+- Scripts are analyzed instead of refused: `analyze_file` reads `install.sh`,
+  `.ps1`, `.bat`, `.rb`, `Makefile`, `configure`, `install`, `Dockerfile` and
+  similar files, and `analyze_directory` lists them (language `unknown`,
+  `incomplete`, with `forbidden`). `curl … | sh` in `install.sh` is
+  `critical`. The agents had to read these files themselves before.
+- `sentinel-ir` 0.5.18: the whole environment sent over the network
+  (`JSON.stringify(process.env)` with `https.request` or `fetch`,
+  `dict(os.environ)` with `requests.post`, `std::env::vars()` with
+  `reqwest`) is `critical` (`env_exfiltration`); it was `medium`.
+- `Not found` says that `analyze_directory` without a path lists the allowed
+  folders. The audit log writes a scan without `path` as `"(default)"`, not
+  `"."`.
 
 **0.5.23** fixes from a test with real agents (Cursor, VS Code Copilot) on Linux, macOS and Windows:
 - Several folders: every path in a result is a full path, so a file from a
@@ -398,7 +422,7 @@ sentinel-ir-mcp [--exclude <name>]... [--audit-log[=<folder>]] [--max-file-bytes
 - **Reads only.** The MCP server never writes project files, runs commands or
   opens network connections. It writes only the [audit log](#audit-log) when
   you turn it on (outside the project). The separate `setup` command writes
-  only the client config file you confirm; `doctor` starts this package's own server. The only files it opens are `.js`/`.mjs`/`.cjs`/`.jsx`/`.ts`/`.mts`/`.cts`/`.tsx`/`.py`/`.pyi`/`.rs` files up to
+  only the client config file you confirm; `doctor` starts this package's own server. The only files it opens are `.js`/`.mjs`/`.cjs`/`.jsx`/`.ts`/`.mts`/`.cts`/`.tsx`/`.py`/`.pyi`/`.rs` files and the scripts listed under [What the agent gets](#what-the-agent-gets) up to
   `--max-file-bytes`.
 - **Only inside the allowed folders.** Every path is resolved to its real path
   (symlinks followed) and must lie inside a folder given on the command line,

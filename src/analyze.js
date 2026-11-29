@@ -5,7 +5,7 @@ const { createHash } = require("crypto");
 const { constants, realpathSync } = require("fs");
 const path = require("path");
 const { analyzeAsync, compress } = require("sentinel-ir");
-const { AccessError, resolveInside, isInside, isSourceFile, plainPath, baseRoot, candidateRoots, realpath, SUPPORTED_LIST } = require("./paths");
+const { AccessError, resolveInside, isInside, isAnalyzable, plainPath, baseRoot, candidateRoots, realpath, SUPPORTED_LIST, SCRIPT_LIST } = require("./paths");
 const { isExcluded, NONE } = require("./exclude");
 
 // O_NONBLOCK: opening a FIFO swapped in after listing must not block the
@@ -140,8 +140,8 @@ async function analyzeFile(requested, roots, { maxFileBytes, excluder = NONE, ha
     const { real, display } = resolveAllowed(requested, roots, excluder);
     const stat = await fs.stat(real);
     if (!stat.isFile()) throw new AccessError(`Not a file: ${requested}`);
-    if (!isSourceFile(real)) {
-        throw new AccessError(`Unsupported file type: ${requested} (only ${SUPPORTED_LIST})`);
+    if (!isAnalyzable(real)) {
+        throw new AccessError(`Unsupported file type: ${requested} (only ${SUPPORTED_LIST}; scripts ${SCRIPT_LIST}, Makefile, configure, install, Dockerfile)`);
     }
     if (stat.size > maxFileBytes) {
         throw new AccessError(`File too large: ${requested} is ${stat.size} bytes, limit is ${maxFileBytes}`);
@@ -200,7 +200,7 @@ async function collectFiles(dir, root, { maxFiles, maxFileBytes, recursive, excl
                 if (!recursive || SKIP_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
                 if (entry.name === "target" && await isCargoTarget(full)) skipped.cargoTarget.push(rel);
                 else walk.queue.push(full);
-            } else if (entry.isFile() && isSourceFile(entry.name)) {
+            } else if (entry.isFile() && isAnalyzable(entry.name)) {
                 if (walk.truncated) {
                     walk.notScanned++;
                     continue;
@@ -243,10 +243,10 @@ async function collectFiles(dir, root, { maxFiles, maxFileBytes, recursive, excl
 }
 
 // Signal kinds by the risk level they set (sentinel-ir riskOf). Kinds that do
-// not set a level (process_exit, secret_access) are only in analyze_file.
+// not set a level (process_exit, secret_access, env_dump) are only in analyze_file.
 const SIGNAL_RISK = {
     dynamic_code: "critical", process_spawn: "critical", child_process_import: "critical",
-    unsafe_deserialization: "critical", native_code: "critical",
+    unsafe_deserialization: "critical", native_code: "critical", env_exfiltration: "critical",
     destructive_fs: "high", dynamic_import: "high", dynamic_reference: "high",
     disk_write: "medium", outbound_http: "medium", inbound_http: "medium",
     crypto_use: "medium", secret_comparison: "medium", suspicious_text: "medium"
