@@ -9,12 +9,14 @@ Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
   similar files, and `analyze_directory` lists them (language `unknown`,
   `incomplete`, with `forbidden`). `curl … | sh` in `install.sh` is
   `critical`. The agents had to read these files themselves before.
-- `sentinel-ir` 0.5.19: the whole environment sent over the network
+- `sentinel-ir` 0.5.20: the whole environment sent over the network
   (`JSON.stringify(process.env)` with `https.request` or `fetch`,
   `dict(os.environ)` with `requests.post`) is `critical`
   (`env_exfiltration`); it was `medium`. Variable names only
-  (`Object.keys(process.env)`) or one variable stay `medium`; Rust
-  `std::env::vars()` stays a `secret_access` signal.
+  (`Object.keys(process.env)`) or one variable stay `medium`, unless the
+  names are mapped back to values (`.map(k => process.env[k])`, also through
+  a separate callback or an alias such as `const e = process.env; e[k]`,
+  0.5.20); Rust `std::env::vars()` stays a `secret_access` signal.
 - `Not found` says that `analyze_directory` without a path lists the allowed
   folders. The audit log writes a scan without `path` as `"(default)"`, not
   `"."`.
