@@ -14,6 +14,20 @@ const SOURCE_EXTENSIONS = new Set([...JS_EXTENSIONS, ...TS_EXTENSIONS, ...PY_EXT
 class AccessError extends Error {}
 
 const SUPPORTED_LIST = [...SOURCE_EXTENSIONS].join(", ");
+// Scripts in other languages (sentinel-ir checks them with text patterns:
+// curl | sh, reverse shells, sending env or tokens, rm -rf): analyzed as
+// language "unknown", analysisStatus "incomplete", risk at least medium.
+const SCRIPT_EXTENSIONS = new Set([
+    ".sh", ".bash", ".zsh", ".ksh", ".fish", ".command",
+    ".ps1", ".psm1", ".bat", ".cmd",
+    ".rb", ".pl", ".php", ".mk"
+]);
+// Build and install files that usually have no extension.
+const SCRIPT_NAMES = new Set([
+    "makefile", "gnumakefile", "configure", "install", "bootstrap", "setup",
+    "rakefile", "justfile", "dockerfile", "containerfile", "build"
+]);
+const SCRIPT_LIST = [...SCRIPT_EXTENSIONS].join(", ");
 // \\?\C:\x and \\?\UNC\server\share\x: Node 20/22 and Node 24 resolve these
 // differently, so they are turned into plain paths first.
 const WIN_NAMESPACE = /^[\\/]{2}\?[\\/](UNC[\\/])?/i;
@@ -203,7 +217,7 @@ function resolveInside(requested, roots) {
             throw new AccessError(`Access denied: ${requested} is a symlink loop`);
         }
         if (link || !roots.some((r) => isInside(realOrNearest(absolute), r))) throw outside(requested);
-        throw new AccessError(`Not found: ${requested}`);
+        throw new AccessError(`Not found: ${requested} (analyze_directory without a path lists the allowed folders)`);
     }
     const root = roots.find((r) => isInside(real, r));
     if (!root) throw outside(requested);
@@ -215,6 +229,15 @@ function resolveInside(requested, roots) {
 
 function isSourceFile(file) {
     return SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase());
+}
+
+function isScriptFile(file) {
+    const name = path.basename(file).toLowerCase();
+    return SCRIPT_EXTENSIONS.has(path.extname(name)) || SCRIPT_NAMES.has(name);
+}
+
+function isAnalyzable(file) {
+    return isSourceFile(file) || isScriptFile(file);
 }
 
 function isJavaScriptFile(file) {
@@ -230,11 +253,14 @@ module.exports = {
     TS_EXTENSIONS,
     SOURCE_EXTENSIONS,
     SUPPORTED_LIST,
+    SCRIPT_LIST,
     canonicalRoots,
     plainPath,
     rootsFromUris,
     resolveInside,
     isInside,
     isJavaScriptFile,
-    isSourceFile
+    isSourceFile,
+    isScriptFile,
+    isAnalyzable
 };

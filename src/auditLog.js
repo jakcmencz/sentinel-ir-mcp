@@ -114,7 +114,7 @@ function describeCall(tool, args, outcome) {
         if (typeof args.target === "string") entry.target = cut(args.target);
         if (typeof args.language === "string") entry.language = args.language;
     } else {
-        entry.path = cut(typeof args.path === "string" ? args.path : ".");
+        entry.path = cut(typeof args.path === "string" ? args.path : "(default)");
         if (tool === "analyze_directory") {
             for (const [k, v] of [["max_files", args.max_files], ["recursive", args.recursive], ["detail", args.detail]]) if (v !== undefined) entry[k] = v;
         }

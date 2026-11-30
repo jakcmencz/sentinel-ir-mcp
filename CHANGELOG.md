@@ -3,6 +3,27 @@
 Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
 `https://www.npmjs.com/package/sentinel-ir-mcp/v/<version>`.
 
+**0.5.24** fixes from the 0.5.23 test with real agents:
+- Scripts are analyzed instead of refused: `analyze_file` reads `install.sh`,
+  `.ps1`, `.bat`, `.rb`, `Makefile`, `configure`, `install`, `Dockerfile` and
+  similar files, and `analyze_directory` lists them (language `unknown`,
+  `incomplete`, with `forbidden`). `curl … | sh` in `install.sh` is
+  `critical`. The agents had to read these files themselves before.
+- `sentinel-ir` 0.5.21: the whole environment sent over the network
+  (`JSON.stringify(process.env)` with `https.request` or `fetch`,
+  `dict(os.environ)` with `requests.post`) is `critical`
+  (`env_exfiltration`); it was `medium`. Variable names only
+  (`Object.keys(process.env)`) or one variable stay `medium`, unless the
+  names are mapped back to values (`.map(k => process.env[k])`, also through
+  a separate callback or an alias such as `const e = process.env; e[k]`,
+  0.5.20); setting or deleting a variable (`process.env[k] = v`,
+  `delete e[k]`) is not a read (0.5.21). Rust `std::env::vars()` stays a
+  `secret_access` signal. Deeply nested code (thousands of blocks) is
+  analyzed `complete` instead of sometimes `incomplete` (0.5.21).
+- `Not found` says that `analyze_directory` without a path lists the allowed
+  folders. The audit log writes a scan without `path` as `"(default)"`, not
+  `"."`.
+
 **0.5.23** fixes from a test with real agents (Cursor, VS Code Copilot) on Linux, macOS and Windows:
 - Several folders: every path in a result is a full path, so a file from a
   scan of the second folder is never analyzed from the first one;
