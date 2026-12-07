@@ -39,101 +39,48 @@ environment reads, network / filesystem / process / crypto calls) in a few
 hundred characters. The agent can triage a folder first and then read the raw
 source only of the files that matter.
 
-**Supported:** JavaScript (`.js`, `.mjs`, `.cjs`, `.jsx`; `.jsx` since 0.5.8), TypeScript (`.ts`, `.mts`,
-`.cts`, `.tsx`; since 0.2.0), Python (`.py`, `.pyi`; since 0.3.0) and Rust
-(`.rs`; since 0.5.0). The
-language is picked from the file extension. **Scripts** (since 0.5.24):
-`analyze_file` and `analyze_directory` also read shell, PowerShell, batch,
-Ruby, Perl and PHP scripts (`.sh`, `.bash`, `.zsh`, `.ksh`, `.fish`,
-`.command`, `.ps1`, `.psm1`, `.bat`, `.cmd`, `.rb`, `.pl`, `.php`, `.mk`) and
-build or install files without an extension (`Makefile`, `GNUmakefile`,
-`configure`, `install`, `setup`, `bootstrap`, `build`, `Dockerfile`,
-`Containerfile`, `Justfile`, `Rakefile`). They come back as language
-`unknown`, `analysisStatus: "incomplete"`, checked with text patterns:
-`curl … | sh`, reverse shells, sending `env` or tokens and `system(…)` are
-`critical` and in `forbidden`, `rm -rf` and `chmod +x` are `high`, anything
-else at least `medium`. Other files without an extension are not read.
-`analyze_code` also takes `target`
-or an explicit `language` (`javascript`/`js`, `typescript`/`ts`, `tsx`,
-`python`/`py`, `rust`/`rs`; case-insensitive since 0.5.10). Every result carries `language` and
-`analysisStatus`; a file that does not parse cleanly (including JSX in a `.ts`
-file) is `"incomplete"`, and a low risk on an incomplete result is not evidence
-of safety. Other languages are parsed only by these text patterns. What is detected in Python
-and Rust (and what is not) is listed in the
-[sentinel-ir README](https://gitlab.com/jakubrojicek11/sentinel-ir#python).
+| Input | Files | Result |
+|---|---|---|
+| JavaScript | `.js`, `.mjs`, `.cjs`, `.jsx` | full IR |
+| TypeScript | `.ts`, `.mts`, `.cts`, `.tsx` | full IR |
+| Python | `.py`, `.pyi` | full IR |
+| Rust | `.rs` | full IR |
+| Scripts (0.5.24) | `.sh`, `.bash`, `.zsh`, `.ksh`, `.fish`, `.command`, `.ps1`, `.psm1`, `.bat`, `.cmd`, `.rb`, `.pl`, `.php`, `.mk` | text patterns only |
+| Build and install files (0.5.24) | `Makefile`, `GNUmakefile`, `configure`, `install`, `setup`, `bootstrap`, `build`, `Dockerfile`, `Containerfile`, `Justfile`, `Rakefile` | text patterns only |
+
+- The language comes from the file extension. `analyze_code` also takes
+  `target` or `language` (`javascript`/`js`, `typescript`/`ts`, `tsx`,
+  `python`/`py`, `rust`/`rs`).
+- Scripts and build files come back as language `unknown`, `incomplete`:
+  `curl … | sh`, reverse shells, sending `env` or tokens and `system(…)` are
+  `critical` and in `forbidden`, `rm -rf` and `chmod +x` are `high`, anything
+  else at least `medium`. Other files without an extension are not read.
+- A file that does not parse cleanly (including JSX in a `.ts` file) is
+  `incomplete`, and a low risk there is not evidence of safety.
+- What is detected in Python and Rust (and what is not) is in the
+  [sentinel-ir README](https://gitlab.com/jakubrojicek11/sentinel-ir#python).
 
 ## What's new
 
 Older versions: [CHANGELOG.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/CHANGELOG.md).
 
-**0.5.25** uses `sentinel-ir` 0.5.22, which closes gaps found in a review with Gemini:
-- Collected environment values sent later are `critical`
-  (`env_exfiltration`): `Object.values(process.env)`, a `for…in` copy,
-  `out.push(e[k])`, `Object.assign(o, process.env)`, `{ ...process.env }`,
-  then `fetch`. One fixed key (`out.push(process.env.APP_REGION)`) stays
-  `medium`. Rust `std::env::vars().collect()` sent over a socket is
-  `critical`; `filter`, `find` or a `for` loop over it is not.
-- Names hidden behind a variable are `high` (`dynamic_reference`):
-  `const f = globalThis["ev"+"al"]; f(…)`, `const doc = document;
-  doc["create"+"Element"]`, `Reflect.get(globalThis, k)(…)`.
-- `(() => {}).constructor(…)` and `(async function () {}).constructor` run
-  any code like `eval` and are `critical` (`dynamic_code`).
-- Python `vars(os)["sys" + "tem"]` and `os.__dict__[…]` are `critical`
-  like `getattr(os, …)`; writing or deleting `__dict__[key]` is not counted.
-- Page cookies and storage sent out are `critical`
-  (`browser_exfiltration`): `document.cookie`, `localStorage` or
-  `sessionStorage` with `fetch`, `navigator.sendBeacon`, `XMLHttpRequest`,
-  `WebSocket`, `EventSource`, an image `src`, a `<link>` `href`,
-  `location` or `window.open`. A single `localStorage.getItem("k")` is not.
-- `document.createElement("script")` with a foreign `src` is `high`
-  (`dynamic_import`); a same-site path such as `/app.js` is not.
-- `new WebSocket(…)` counts as an outbound request (`medium`).
-- `analyze_directory` names `browser_exfiltration` as the reason of a
-  `critical` file.
-
-**0.5.24** fixes from the 0.5.23 test with real agents:
-- Scripts are analyzed instead of refused: `analyze_file` reads `install.sh`,
-  `.ps1`, `.bat`, `.rb`, `Makefile`, `configure`, `install`, `Dockerfile` and
-  similar files, and `analyze_directory` lists them (language `unknown`,
-  `incomplete`, with `forbidden`). `curl … | sh` in `install.sh` is
-  `critical`. The agents had to read these files themselves before.
-- `sentinel-ir` 0.5.21: the whole environment sent over the network
-  (`JSON.stringify(process.env)` with `https.request` or `fetch`,
-  `dict(os.environ)` with `requests.post`) is `critical`
-  (`env_exfiltration`); it was `medium`. Variable names only
-  (`Object.keys(process.env)`) or one variable stay `medium`, unless the
-  names are mapped back to values (`.map(k => process.env[k])`, also through
-  a separate callback or an alias such as `const e = process.env; e[k]`,
-  0.5.20); setting or deleting a variable (`process.env[k] = v`,
-  `delete e[k]`) is not a read (0.5.21). Rust `std::env::vars()` stays a
-  `secret_access` signal. Deeply nested code (thousands of blocks) is
-  analyzed `complete` instead of sometimes `incomplete` (0.5.21).
-- `Not found` says that `analyze_directory` without a path lists the allowed
-  folders. The audit log writes a scan without `path` as `"(default)"`, not
-  `"."`.
-
-**0.5.23** fixes from a test with real agents (Cursor, VS Code Copilot) on Linux, macOS and Windows:
-- Several folders: every path in a result is a full path, so a file from a
-  scan of the second folder is never analyzed from the first one;
-  `analyze_directory` lists them in `allowedFolders`. A relative path that
-  exists in more than one folder is refused as ambiguous.
-- `setup` refuses `--project` given twice (it used to keep only the last one).
-- `analyze_code` refuses empty code instead of answering `complete` / `low`.
-- The audit log no longer writes the name of an excluded file that was asked
-  for, as this README said.
-- `doctor`: no `min-release-age` warning on npm 10 (it ignores the setting);
-  `before` shows the date and that npx may find no version at all
-  (`ENOVERSIONS`); with only a global Cursor config every hint names
-  `--global`, also when the project config is broken; an exclusion is
-  "matches nothing" only when it matches in none of the folders.
-- Windows hints use double quotes, which work in PowerShell and cmd.exe. A
-  symlink loop in a parent folder is named as such. Hard links skipped in a
-  scan no longer take places in `max_files`.
-- `sentinel-ir` 0.5.16 and 0.5.17: an unsupported script (`install`, `Makefile`, `.sh`,
-  `.ps1`, `.rb`) that pipes a download to a shell, opens a reverse shell,
-  sends secrets or spawns processes is `critical`; deletes and persistence
-  are `high`. 0.5.17: these checks take milliseconds even on a 1 MB line.
-- `SECURITY.md` names a real version instead of `<version>`.
+**0.5.25** uses `sentinel-ir` 0.5.24:
+- Data sent out is followed within a file. The whole environment collected
+  first and sent later (`Object.values(process.env)`, a `for…in` copy,
+  `{ ...process.env }`, Rust `std::env::vars().collect()` over a socket) and
+  page cookies or storage sent out (`document.cookie` or `localStorage` with
+  `fetch`, `sendBeacon`, `WebSocket`, `XMLHttpRequest`, an image `src`,
+  `location`, also through `window.`) are `critical` (`env_exfiltration`,
+  `browser_exfiltration`). One fixed key stays `medium`.
+- Names hidden behind a variable or `Reflect`
+  (`const f = globalThis["ev"+"al"]`, `Reflect.get(globalThis, k)`) are
+  `high`; Python `vars(os)[…]`, `os.__dict__[…]` and
+  `(() => {}).constructor(…)` are `critical`. A `<script>` with a foreign
+  `src` is `high`.
+- `input.type === "password"` is no longer a secret comparison (`medium`).
+- Tool descriptions are 28 % shorter and explain `env_exfiltration` and
+  `browser_exfiltration`; `analyze_directory` names `browser_exfiltration`
+  as the reason of a `critical` file.
 
 ## Tools
 
