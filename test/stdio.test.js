@@ -37,6 +37,8 @@ test("each tool description says when to use a sibling and keeps the language ru
         for (const other of siblings[tool.name]) assert.match(tool.description, new RegExp(`use ${other}|then ${other}`), `${tool.name} -> ${other}`);
         assert.equal(tool.description.match(/critical =/g).length, 1, tool.name);
         assert.ok(tool.description.split("\n").every((line) => line.length <= 400), tool.name);
+        assert.match(tool.description, /sends the whole environment or page cookies\/storage out/, tool.name);
+        assert.doesNotMatch(tool.description, /data flow is not tracked/, tool.name);
     }
     assert.doesNotMatch(by.analyze_code.description, /else javascript/);
     assert.match(by.analyze_code.inputSchema.properties.language.description, /default javascript/);

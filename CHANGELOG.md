@@ -3,6 +3,41 @@
 Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
 `https://www.npmjs.com/package/sentinel-ir-mcp/v/<version>`.
 
+**0.5.25** uses `sentinel-ir` 0.5.24 (0.5.22 closes gaps found in a review
+with Gemini, 0.5.23 and 0.5.24 fix what the review of this release found):
+- Collected environment values sent later are `critical`
+  (`env_exfiltration`): `Object.values(process.env)`, a `for…in` copy,
+  `out.push(e[k])`, `Object.assign(o, process.env)`, `{ ...process.env }`,
+  then `fetch`. One fixed key (`out.push(process.env.APP_REGION)`) stays
+  `medium`. Rust `std::env::vars().collect()` sent over a socket is
+  `critical`; `filter`, `find` or a `for` loop over it is not.
+- Names hidden behind a variable are `high` (`dynamic_reference`):
+  `const f = globalThis["ev"+"al"]; f(…)`, `const doc = document;
+  doc["create"+"Element"]`, `Reflect.get(globalThis, k)(…)`.
+- `(() => {}).constructor(…)` and `(async function () {}).constructor` run
+  any code like `eval` and are `critical` (`dynamic_code`).
+- Python `vars(os)["sys" + "tem"]` and `os.__dict__[…]` are `critical`
+  like `getattr(os, …)`; writing or deleting `__dict__[key]` is not counted.
+- Page cookies and storage sent out are `critical`
+  (`browser_exfiltration`): `document.cookie`, `localStorage` or
+  `sessionStorage` with `fetch`, `navigator.sendBeacon`, `XMLHttpRequest`,
+  `WebSocket`, `EventSource`, an image `src`, a `<link>` `href`,
+  `location` or `window.open`. A single `localStorage.getItem("k")` is not.
+- `document.createElement("script")` with a foreign `src` is `high`
+  (`dynamic_import`); a same-site path such as `/app.js` is not.
+- `new WebSocket(…)` counts as an outbound request (`medium`).
+- `sentinel-ir` 0.5.23: bare `location = …`, `new window.WebSocket`,
+  `window.XMLHttpRequest`, `window.fetch`, `window.navigator.sendBeacon` and
+  `location.assign` with cookies are `critical`; `src` of a plain object is
+  not a request.
+- `sentinel-ir` 0.5.24: a quoted value is not a secret name, so
+  `input.type === "password"` is no longer a secret comparison (`medium`).
+- Tool descriptions are 28 % shorter (5 617 → 4 012 characters) and the risk
+  note names whole-environment and page-cookie exfiltration; it no longer
+  says that data flow is not tracked.
+- `analyze_directory` names `browser_exfiltration` as the reason of a
+  `critical` file.
+
 **0.5.24** fixes from the 0.5.23 test with real agents:
 - Scripts are analyzed instead of refused: `analyze_file` reads `install.sh`,
   `.ps1`, `.bat`, `.rb`, `Makefile`, `configure`, `install`, `Dockerfile` and

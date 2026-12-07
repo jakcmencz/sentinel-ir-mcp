@@ -243,10 +243,11 @@ async function collectFiles(dir, root, { maxFiles, maxFileBytes, recursive, excl
 }
 
 // Signal kinds by the risk level they set (sentinel-ir riskOf). Kinds that do
-// not set a level (process_exit, secret_access, env_dump) are only in analyze_file.
+// not set a level (process_exit, secret_access, env_dump, browser_storage_dump) are only in analyze_file.
 const SIGNAL_RISK = {
     dynamic_code: "critical", process_spawn: "critical", child_process_import: "critical",
     unsafe_deserialization: "critical", native_code: "critical", env_exfiltration: "critical",
+    browser_exfiltration: "critical",
     destructive_fs: "high", dynamic_import: "high", dynamic_reference: "high",
     disk_write: "medium", outbound_http: "medium", inbound_http: "medium",
     crypto_use: "medium", secret_comparison: "medium", suspicious_text: "medium"
