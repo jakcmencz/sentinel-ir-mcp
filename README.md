@@ -64,14 +64,15 @@ source only of the files that matter.
 
 Older versions: [CHANGELOG.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/CHANGELOG.md).
 
-**0.5.26** uses `sentinel-ir` 0.5.25:
+**0.5.26** uses `sentinel-ir` 0.5.26:
 - A local `const location` that holds text, a number or a new object is
   not the page address: `const location = String(x);
   location.replace(document.cookie, "")` is no longer `critical`
   (`browser_exfiltration`). `const location = window.location`,
   `document.location`, a fallback (`a || window.location`), a `let`, a
-  function parameter, an unknown value and the global `location` still
-  navigate and stay `critical`.
+  function parameter, an unknown value, a `location` bound by a
+  `for…of` / `for…in` header and the global `location` still navigate and
+  stay `critical`.
 - Released so that `npx`, global installs and lockfiles get the analyzer
   fix; tools, inputs and output are unchanged.
 
