@@ -3,6 +3,18 @@
 Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
 `https://www.npmjs.com/package/sentinel-ir-mcp/v/<version>`.
 
+**0.5.26** uses `sentinel-ir` 0.5.26:
+- A local `const location` that holds text, a number or a new object is
+  not the page address: `const location = String(x);
+  location.replace(document.cookie, "")` is no longer `critical`
+  (`browser_exfiltration`). `const location = window.location`,
+  `document.location`, a fallback (`a || window.location`), a `let`, a
+  function parameter, an unknown value, a `location` bound by a
+  `for…of` / `for…in` header and the global `location` still navigate and
+  stay `critical`.
+- Released so that `npx`, global installs and lockfiles get the analyzer
+  fix; tools, inputs and output are unchanged.
+
 **0.5.25** uses `sentinel-ir` 0.5.24 (0.5.22 closes gaps found in a review
 with Gemini, 0.5.23 and 0.5.24 fix what the review of this release found):
 - Collected environment values sent later are `critical`
