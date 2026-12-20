@@ -19,9 +19,9 @@ test("folder summary names the forbidden capability of a file that did not parse
     assert.equal("forbidden" in clean, false);
 });
 
-test("audit log says unsupported language, not broken code, for an unknown extension", () => {
+test("audit log says text patterns only, not broken code, for a script or CI file", () => {
     const [unknown] = describe({ tool: "analyze_code", target: "x.rb", ok: true, risk: "low", analysisStatus: "incomplete", language: "unknown", bytes: 3 });
-    assert.match(unknown, /\(incomplete: unsupported language\)/);
+    assert.match(unknown, /\(incomplete: text patterns only\)/);
     const [broken] = describe({ tool: "analyze_code", target: "x.py", ok: true, risk: "low", analysisStatus: "incomplete", language: "python", bytes: 3 });
     assert.match(broken, /\(incomplete: broken code\)/);
 });

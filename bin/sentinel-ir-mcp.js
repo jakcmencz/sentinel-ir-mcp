@@ -13,7 +13,7 @@ const { AuditLogError, defaultAuditDir, normalizeAuditDir, assertOutsideProjects
 const { version } = require("../package.json");
 const { PACKAGE_SPEC } = require("../src/clients");
 
-const USAGE = `sentinel-ir-mcp ${version} — MCP server for sentinel-ir (JavaScript, TypeScript, Python and Rust)
+const USAGE = `sentinel-ir-mcp ${version} — MCP server for sentinel-ir (JavaScript, TypeScript, Python, Rust; scripts and CI files by text patterns)
 
 Usage: npx -y ${PACKAGE_SPEC} [options] [folder ...]
        npx -y ${PACKAGE_SPEC} setup | doctor | guide | log [--help]
