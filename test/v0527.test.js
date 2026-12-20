@@ -116,6 +116,9 @@ test("analyze_file reads a CI file, also when the allowed folder is the workflow
         const inner = path.join(root, ".github", "workflows");
         const two = await analyzeFile("release.yml", [inner], LIMITS);
         assert.deepEqual(two.forbidden, one.forbidden);
+        assert.equal(two.mission.target, "release.yml");
+        assert.equal(one.mission.target, ".github/workflows/release.yml");
+        assert.deepEqual((await analyzeFile(two.mission.target, [inner], LIMITS)).forbidden, one.forbidden);
         const dir = byPath(await analyzeDirectory(".", [inner], LIMITS));
         assert.ok(dir["release.yml"].forbidden.includes("dns_exfiltration"));
         await assert.rejects(analyzeFile(".github/dependabot.yml", [root], LIMITS), /Unsupported file type.*CI files/);

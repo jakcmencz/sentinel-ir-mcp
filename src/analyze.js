@@ -136,6 +136,15 @@ async function analyzeCode(code, target, language) {
     return compress(ir);
 }
 
+// A CI file shown by a short path is analyzed under its CI path; the answer
+// keeps the shown path, so it can be passed back to analyze_file.
+async function analyzeShown(code, real, shown) {
+    const target = analysisTarget(real, shown);
+    const ir = await analyzeCode(code, target);
+    if (target !== shown && ir.mission) ir.mission.target = shown;
+    return ir;
+}
+
 async function analyzeFile(requested, roots, { maxFileBytes, excluder = NONE, hashes = null }) {
     const { real, display } = resolveAllowed(requested, roots, excluder);
     const stat = await fs.stat(real);
@@ -152,7 +161,7 @@ async function analyzeFile(requested, roots, { maxFileBytes, excluder = NONE, ha
         if (hashes) hashes.set(display, h);
     });
     // The hash of the exact bytes analyzed: compare it before acting on the file.
-    return { ...(await analyzeCode(code, analysisTarget(real, display))), sha256 };
+    return { ...(await analyzeShown(code, real, display)), sha256 };
 }
 
 // Breadth-first, sorted walk. Symlinks are never followed; node_modules, .git,
@@ -333,7 +342,7 @@ async function analyzeDirectory(
         let ir;
         let hash = null;
         try {
-            ir = await analyzeCode(await readInside(full, [root], maxFileBytes, rel, excluder, (h) => { hash = h; }), analysisTarget(full, rel));
+            ir = await analyzeShown(await readInside(full, [root], maxFileBytes, rel, excluder, (h) => { hash = h; }), full, rel);
             if (hashes) hashes.set(rel, hash);
         } catch (err) {
             if (err instanceof ExcludedError) {
