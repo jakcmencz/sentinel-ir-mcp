@@ -461,7 +461,8 @@ test("npmGlobalPrefix finds npm on PATH, writes no npm log and checks for no upd
         const bin = win ? npmDir : path.join(sb.base, "usrbin");
         const node = path.join(sb.base, "node", win ? "node.exe" : path.join("bin", "node"));
         fs.mkdirSync(path.dirname(node), { recursive: true });
-        fs.copyFileSync(process.execPath, node);
+        // A copied Homebrew node cannot find its libnode; a link keeps it working.
+        if (win) fs.copyFileSync(process.execPath, node); else fs.symlinkSync(process.execPath, node);
         assert.equal(npmGlobalPrefix({ PATH: [path.join(sb.base, "empty"), bin].join(path.delimiter) }, process.platform, node), path.join(sb.base, "standalone"));
         const argv = JSON.parse(fs.readFileSync(seen, "utf8"));
         assert.deepEqual(argv.slice(0, 2), ["prefix", "-g"]);

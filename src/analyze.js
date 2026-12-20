@@ -207,7 +207,7 @@ async function collectFiles(dir, root, { maxFiles, maxFileBytes, recursive, excl
             } else if (entry.isSymbolicLink()) {
                 skipped.symlinks++;
             } else if (entry.isDirectory()) {
-                if (!recursive || SKIP_DIRS.has(entry.name) || (entry.name.startsWith(".") && !CI_DIRS.has(entry.name))) continue;
+                if (!recursive || SKIP_DIRS.has(entry.name) || (entry.name.startsWith(".") && !CI_DIRS.has(entry.name.toLowerCase()))) continue;
                 if (entry.name === "target" && await isCargoTarget(full)) skipped.cargoTarget.push(rel);
                 else walk.queue.push(full);
             } else if (entry.isFile() && isAnalyzable(full)) {

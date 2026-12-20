@@ -121,7 +121,7 @@ function countExcluded(root, excluder, { skipDirs = new Set(), limit = 20000 } =
             if (excluder.matches(rel)) {
                 result.excluded++;
                 if (result.examples.length < 5) result.examples.push(rel + (e.isDirectory() ? "/" : ""));
-            } else if (e.isDirectory() && !skipDirs.has(e.name) && (!e.name.startsWith(".") || CI_DIRS.has(e.name))) {
+            } else if (e.isDirectory() && !skipDirs.has(e.name) && (!e.name.startsWith(".") || CI_DIRS.has(e.name.toLowerCase()))) {
                 queue.push(full);
             }
         }

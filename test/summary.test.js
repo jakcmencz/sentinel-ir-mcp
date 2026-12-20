@@ -139,7 +139,7 @@ test("a real unreadable file (chmod 000) is skipped", { skip: (process.platform 
 });
 
 test("a truncated scan counts the files it left out and warns that riskCounts are partial", async () => {
-    const big = fs.mkdtempSync(path.join(os.tmpdir(), "sir-trunc-"));
+    const big = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sir-trunc-")));
     try {
         for (let i = 0; i < 50; i++) fs.writeFileSync(path.join(big, `a${String(i).padStart(2, "0")}.js`), `export const a${i} = ${i};\n`);
         fs.mkdirSync(path.join(big, "zz"));
@@ -160,7 +160,7 @@ test("a truncated scan counts the files it left out and warns that riskCounts ar
 });
 
 test("after max_files the walk looks at a bounded number of entries and says the count is a lower bound", async () => {
-    const big = fs.mkdtempSync(path.join(os.tmpdir(), "sir-cap-"));
+    const big = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sir-cap-")));
     try {
         fs.writeFileSync(path.join(big, "a.js"), "export const a = 1;\n");
         fs.writeFileSync(path.join(big, "b.js"), "export const b = 2;\n");
@@ -178,7 +178,7 @@ test("after max_files the walk looks at a bounded number of entries and says the
 });
 
 test("counting the files past max_files waits for the analysis and stops at the time budget", async () => {
-    const big = fs.mkdtempSync(path.join(os.tmpdir(), "sir-late-"));
+    const big = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sir-late-")));
     try {
         for (const n of ["a.js", "b.js", "c.js"]) fs.writeFileSync(path.join(big, n), "export const x = 1;\n");
         const part = await analyzeDirectory(".", [big], { ...LIMITS, maxFiles: 1, timeBudgetMs: 0 });
@@ -192,7 +192,7 @@ test("counting the files past max_files waits for the analysis and stops at the 
 });
 
 test("empty folders before and after max_files do not stop the scan", async () => {
-    const big = fs.mkdtempSync(path.join(os.tmpdir(), "sir-empty-"));
+    const big = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sir-empty-")));
     try {
         fs.mkdirSync(path.join(big, "a-empty"));
         fs.mkdirSync(path.join(big, "b"));
