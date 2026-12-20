@@ -3,6 +3,28 @@
 Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
 `https://www.npmjs.com/package/sentinel-ir-mcp/v/<version>`.
 
+**0.5.27** uses `sentinel-ir` 0.5.29 (0.5.28 and 0.5.29 add credential theft checks):
+- `analyze_file` and `analyze_directory` read CI pipelines:
+  `.gitlab-ci.yml`, `.github/workflows/*.yml`, `.circleci/config.yml`,
+  `azure-pipelines.yml`, `bitbucket-pipelines.yml`,
+  `.buildkite/pipeline.yml` and `Jenkinsfile`. They are checked with text
+  patterns only (`incomplete`): `${{ toJSON(secrets) }}`, a token in a DNS
+  query, `curl … | sh` and a token sent over `nc` are `critical`, a token
+  encoded into the log is `high`, a token in `curl` (deploy login) is
+  `medium` as `secret_to_network`. `analyze_directory` now enters `.github`,
+  `.circleci` and `.buildkite`; other hidden folders are still skipped.
+- A known credential file (`.npmrc`, `~/.ssh/id_rsa`, `~/.aws/credentials`,
+  `.docker/config.json`, `.kube/config`, MCP and Claude configs and others)
+  read and a network call in the same file are `critical`
+  (`credential_exfiltration`); the read alone is `medium`
+  (`credential_read`). A secret in a DNS query is `critical`
+  (`dns_exfiltration`). The folder summary names these signals. JS/TS,
+  Python, Rust and scripts; a path built from many pieces is still
+  recognized. The server never opens credential files and returns only the
+  file name the code uses.
+- `operations` lists `outboundNetwork` (HTTP, DNS, sockets, e-mail) next to
+  `outboundHttp`, which stays for compatibility.
+
 **0.5.26** uses `sentinel-ir` 0.5.26:
 - A local `const location` that holds text, a number or a new object is
   not the page address: `const location = String(x);

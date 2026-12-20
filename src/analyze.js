@@ -5,7 +5,7 @@ const { createHash } = require("crypto");
 const { constants, realpathSync } = require("fs");
 const path = require("path");
 const { analyzeAsync, compress } = require("sentinel-ir");
-const { AccessError, resolveInside, isInside, isAnalyzable, plainPath, baseRoot, candidateRoots, realpath, SUPPORTED_LIST, SCRIPT_LIST } = require("./paths");
+const { AccessError, resolveInside, isInside, isAnalyzable, plainPath, baseRoot, candidateRoots, realpath, SUPPORTED_LIST, SCRIPT_LIST, CI_LIST, CI_DIRS, analysisTarget } = require("./paths");
 const { isExcluded, NONE } = require("./exclude");
 
 // O_NONBLOCK: opening a FIFO swapped in after listing must not block the
@@ -141,7 +141,7 @@ async function analyzeFile(requested, roots, { maxFileBytes, excluder = NONE, ha
     const stat = await fs.stat(real);
     if (!stat.isFile()) throw new AccessError(`Not a file: ${requested}`);
     if (!isAnalyzable(real)) {
-        throw new AccessError(`Unsupported file type: ${requested} (only ${SUPPORTED_LIST}; scripts ${SCRIPT_LIST}, Makefile, configure, install, Dockerfile)`);
+        throw new AccessError(`Unsupported file type: ${requested} (only ${SUPPORTED_LIST}; scripts ${SCRIPT_LIST}, Makefile, configure, install, Dockerfile; CI files ${CI_LIST})`);
     }
     if (stat.size > maxFileBytes) {
         throw new AccessError(`File too large: ${requested} is ${stat.size} bytes, limit is ${maxFileBytes}`);
@@ -152,11 +152,12 @@ async function analyzeFile(requested, roots, { maxFileBytes, excluder = NONE, ha
         if (hashes) hashes.set(display, h);
     });
     // The hash of the exact bytes analyzed: compare it before acting on the file.
-    return { ...(await analyzeCode(code, display)), sha256 };
+    return { ...(await analyzeCode(code, analysisTarget(real, display))), sha256 };
 }
 
 // Breadth-first, sorted walk. Symlinks are never followed; node_modules, .git,
-// __pycache__, venv, site-packages, hidden folders and Cargo build folders
+// __pycache__, venv, site-packages, hidden folders other than .github, .circleci and
+// .buildkite (CI pipelines) and Cargo build folders
 // (target/ with a CACHEDIR.TAG, listed in skipped.cargoTarget) are skipped. Excluded
 // files and folders are only counted: their names can be private too.
 async function collectFiles(dir, root, { maxFiles, maxFileBytes, recursive, excluder = NONE }) {
@@ -197,10 +198,10 @@ async function collectFiles(dir, root, { maxFiles, maxFileBytes, recursive, excl
             } else if (entry.isSymbolicLink()) {
                 skipped.symlinks++;
             } else if (entry.isDirectory()) {
-                if (!recursive || SKIP_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
+                if (!recursive || SKIP_DIRS.has(entry.name) || (entry.name.startsWith(".") && !CI_DIRS.has(entry.name))) continue;
                 if (entry.name === "target" && await isCargoTarget(full)) skipped.cargoTarget.push(rel);
                 else walk.queue.push(full);
-            } else if (entry.isFile() && isAnalyzable(entry.name)) {
+            } else if (entry.isFile() && isAnalyzable(full)) {
                 if (walk.truncated) {
                     walk.notScanned++;
                     continue;
@@ -247,10 +248,10 @@ async function collectFiles(dir, root, { maxFiles, maxFileBytes, recursive, excl
 const SIGNAL_RISK = {
     dynamic_code: "critical", process_spawn: "critical", child_process_import: "critical",
     unsafe_deserialization: "critical", native_code: "critical", env_exfiltration: "critical",
-    browser_exfiltration: "critical",
+    browser_exfiltration: "critical", credential_exfiltration: "critical", dns_exfiltration: "critical",
     destructive_fs: "high", dynamic_import: "high", dynamic_reference: "high",
     disk_write: "medium", outbound_http: "medium", inbound_http: "medium",
-    crypto_use: "medium", secret_comparison: "medium", suspicious_text: "medium"
+    crypto_use: "medium", secret_comparison: "medium", suspicious_text: "medium", credential_read: "medium"
 };
 const SUMMARY_SIGNALS = 3;
 const SIGNAL_CHARS = 120;
@@ -332,7 +333,7 @@ async function analyzeDirectory(
         let ir;
         let hash = null;
         try {
-            ir = await analyzeCode(await readInside(full, [root], maxFileBytes, rel, excluder, (h) => { hash = h; }), rel);
+            ir = await analyzeCode(await readInside(full, [root], maxFileBytes, rel, excluder, (h) => { hash = h; }), analysisTarget(full, rel));
             if (hashes) hashes.set(rel, hash);
         } catch (err) {
             if (err instanceof ExcludedError) {

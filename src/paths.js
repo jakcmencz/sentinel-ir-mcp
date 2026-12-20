@@ -28,6 +28,12 @@ const SCRIPT_NAMES = new Set([
     "rakefile", "justfile", "dockerfile", "containerfile", "build"
 ]);
 const SCRIPT_LIST = [...SCRIPT_EXTENSIONS].join(", ");
+// CI pipeline files (sentinel-ir 0.5.29 checks them with text patterns, analysisStatus
+// "incomplete"). The same names sentinel-ir recognizes by target.
+const CI_FILE = /(?:^|[\\/])(\.gitlab-ci\.ya?ml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|jenkinsfile|\.github[\\/]workflows[\\/][^\\/]+\.ya?ml|\.circleci[\\/]config\.ya?ml|\.buildkite[\\/]pipeline\.ya?ml)$/i;
+const CI_LIST = ".gitlab-ci.yml, .github/workflows/*.yml, .circleci/config.yml, azure-pipelines.yml, bitbucket-pipelines.yml, .buildkite/pipeline.yml, Jenkinsfile";
+// The only hidden folders a folder scan enters: they hold CI pipelines.
+const CI_DIRS = new Set([".github", ".circleci", ".buildkite"]);
 // \\?\C:\x and \\?\UNC\server\share\x: Node 20/22 and Node 24 resolve these
 // differently, so they are turned into plain paths first.
 const WIN_NAMESPACE = /^[\\/]{2}\?[\\/](UNC[\\/])?/i;
@@ -236,8 +242,20 @@ function isScriptFile(file) {
     return SCRIPT_EXTENSIONS.has(path.extname(name)) || SCRIPT_NAMES.has(name);
 }
 
+// The CI part of a path (".github/workflows/x.yml"), or null.
+function ciTarget(file) {
+    const match = CI_FILE.exec(file);
+    return match ? match[1].replace(/\\/g, "/") : null;
+}
+
 function isAnalyzable(file) {
-    return isSourceFile(file) || isScriptFile(file);
+    return isSourceFile(file) || isScriptFile(file) || CI_FILE.test(file);
+}
+
+// sentinel-ir knows a CI file by its target. A path shown relative to a folder
+// inside the pipeline folder ("x.yml" in .github/workflows) gets the CI part of the real path.
+function analysisTarget(real, display) {
+    return ciTarget(display) || !ciTarget(real) ? display : ciTarget(real);
 }
 
 function isJavaScriptFile(file) {
@@ -254,6 +272,10 @@ module.exports = {
     SOURCE_EXTENSIONS,
     SUPPORTED_LIST,
     SCRIPT_LIST,
+    CI_LIST,
+    CI_DIRS,
+    ciTarget,
+    analysisTarget,
     canonicalRoots,
     plainPath,
     rootsFromUris,

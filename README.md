@@ -47,6 +47,7 @@ source only of the files that matter.
 | Rust | `.rs` | full IR |
 | Scripts (0.5.24) | `.sh`, `.bash`, `.zsh`, `.ksh`, `.fish`, `.command`, `.ps1`, `.psm1`, `.bat`, `.cmd`, `.rb`, `.pl`, `.php`, `.mk` | text patterns only |
 | Build and install files (0.5.24) | `Makefile`, `GNUmakefile`, `configure`, `install`, `setup`, `bootstrap`, `build`, `Dockerfile`, `Containerfile`, `Justfile`, `Rakefile` | text patterns only |
+| CI pipelines (0.5.27) | `.gitlab-ci.yml`, `.github/workflows/*.yml`, `.circleci/config.yml`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.buildkite/pipeline.yml`, `Jenkinsfile` (also `.yaml`) | text patterns only |
 
 - The language comes from the file extension. `analyze_code` also takes
   `target` or `language` (`javascript`/`js`, `typescript`/`ts`, `tsx`,
@@ -55,6 +56,14 @@ source only of the files that matter.
   `curl … | sh`, reverse shells, sending `env` or tokens and `system(…)` are
   `critical` and in `forbidden`, `rm -rf` and `chmod +x` are `high`, anything
   else at least `medium`. Other files without an extension are not read.
+- CI pipelines also come back as `unknown`, `incomplete`, with
+  `facts.reason` saying they were checked with text patterns only.
+  `forbidden` names what was found: `secrets_dump`, `dns_exfiltration`,
+  `env_exfiltration`, `credential_exfiltration`, `pipe_to_shell` and
+  `reverse_shell` are `critical`, `secret_to_log` is `high`,
+  `secret_to_network` is `medium` (a token in `curl` is the usual deploy
+  login). Actions and scripts a step calls are not followed, and a secret
+  copied into an ordinary variable name is not recognized.
 - A file that does not parse cleanly (including JSX in a `.ts` file) is
   `incomplete`, and a low risk there is not evidence of safety.
 - What is detected in Python and Rust (and what is not) is in the
@@ -63,6 +72,28 @@ source only of the files that matter.
 ## What's new
 
 Older versions: [CHANGELOG.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/CHANGELOG.md).
+
+**0.5.27** uses `sentinel-ir` 0.5.29 (0.5.28 and 0.5.29 add credential theft checks):
+- `analyze_file` and `analyze_directory` read CI pipelines:
+  `.gitlab-ci.yml`, `.github/workflows/*.yml`, `.circleci/config.yml`,
+  `azure-pipelines.yml`, `bitbucket-pipelines.yml`,
+  `.buildkite/pipeline.yml` and `Jenkinsfile`. They are checked with text
+  patterns only (`incomplete`): `${{ toJSON(secrets) }}`, a token in a DNS
+  query, `curl … | sh` and a token sent over `nc` are `critical`, a token
+  encoded into the log is `high`, a token in `curl` (deploy login) is
+  `medium` as `secret_to_network`. `analyze_directory` now enters `.github`,
+  `.circleci` and `.buildkite`; other hidden folders are still skipped.
+- A known credential file (`.npmrc`, `~/.ssh/id_rsa`, `~/.aws/credentials`,
+  `.docker/config.json`, `.kube/config`, MCP and Claude configs and others)
+  read and a network call in the same file are `critical`
+  (`credential_exfiltration`); the read alone is `medium`
+  (`credential_read`). A secret in a DNS query is `critical`
+  (`dns_exfiltration`). The folder summary names these signals. JS/TS,
+  Python, Rust and scripts; a path built from many pieces is still
+  recognized. The server never opens credential files and returns only the
+  file name the code uses.
+- `operations` lists `outboundNetwork` (HTTP, DNS, sockets, e-mail) next to
+  `outboundHttp`, which stays for compatibility.
 
 **0.5.26** uses `sentinel-ir` 0.5.26:
 - A local `const location` that holds text, a number or a new object is
@@ -395,7 +426,7 @@ sentinel-ir-mcp [--exclude <name>]... [--audit-log[=<folder>]] [--max-file-bytes
 - **Reads only.** The MCP server never writes project files, runs commands or
   opens network connections. It writes only the [audit log](#audit-log) when
   you turn it on (outside the project). The separate `setup` command writes
-  only the client config file you confirm; `doctor` starts this package's own server. The only files it opens are `.js`/`.mjs`/`.cjs`/`.jsx`/`.ts`/`.mts`/`.cts`/`.tsx`/`.py`/`.pyi`/`.rs` files and the scripts listed under [What the agent gets](#what-the-agent-gets) up to
+  only the client config file you confirm; `doctor` starts this package's own server. The only files it opens are `.js`/`.mjs`/`.cjs`/`.jsx`/`.ts`/`.mts`/`.cts`/`.tsx`/`.py`/`.pyi`/`.rs` files and the scripts and CI pipeline files listed under [What the agent gets](#what-the-agent-gets) up to
   `--max-file-bytes`.
 - **Only inside the allowed folders.** Every path is resolved to its real path
   (symlinks followed) and must lie inside a folder given on the command line,
@@ -420,7 +451,8 @@ sentinel-ir-mcp [--exclude <name>]... [--audit-log[=<folder>]] [--max-file-bytes
   starts (written by `setup`), never from the agent or from files in the
   project. Excluded paths are refused by `analyze_file` and counted, not
   named, in `skipped.excluded`.
-- **`analyze_directory`** skips `node_modules`, `.git`, hidden folders and
+- **`analyze_directory`** skips `node_modules`, `.git`, hidden folders other
+  than `.github`, `.circleci` and `.buildkite` (CI pipelines, since 0.5.27) and
   every symlink, and stops after `max_files` files (`truncated: true`, the
   number left out in `notScanned`) or when the time budget is spent
   (`timedOut: true`, rest in `notAnalyzed`). A partial answer carries a

@@ -20,6 +20,9 @@ Recommended order:
 3. Pick the relevant files from "files" (sorted from highest to lowest risk).
    Each entry has "operations" and up to 3 "riskSignals" (kind:code@line) that
    set its risk; detail "full" returns all facts for every file.
+   CI pipeline files (.gitlab-ci.yml, .github/workflows/*.yml, ...) and
+   scripts are checked with text patterns only ("incomplete"): read their
+   "forbidden" names; secret_to_network alone is usually a deploy login.
 4. Call analyze_file for the full IR of a single file.
    "skipped.excluded" counts files and folders the user excluded; analyze_file
    refuses them. The user wants them left alone: do not read them another way.
@@ -30,10 +33,14 @@ Risk says which capabilities a file uses, not that it has a bug:
 - critical: runs code it did not ship (eval, process spawning,
   child_process/subprocess, unsafe deserialization, native code), or sends
   the whole environment or the page cookies/storage out
-  (env_exfiltration, browser_exfiltration)
+  (env_exfiltration, browser_exfiltration), or reads a credential file
+  (.npmrc, ~/.ssh/id_rsa, ~/.aws/credentials, MCP configs) and makes a
+  network call in the same file (credential_exfiltration; the value is not
+  followed to the call), or puts a secret in a DNS query (dns_exfiltration)
 - high: deletes files, or loads a module or name chosen at run time
   (dynamic_import, dynamic_reference)
-- medium: writes files, network I/O, crypto or secret comparison. Normal in
+- medium: writes files, network I/O (outboundNetwork: HTTP, DNS, sockets,
+  e-mail), crypto, secret comparison or a credential file read alone. Normal in
   most backend code; not a finding by itself.
 - low: none of these recognized. Not evidence that the code is safe.
 Values are followed only within one file: whether user input reaches a call
