@@ -113,6 +113,7 @@ function defaultIo() {
         platform: process.platform,
         cwd: process.cwd(),
         fetchDistTags: fetchDistTagsIsolated,
+        fetchIrTags: (env) => fetchDistTagsIsolated(env, 3000, "sentinel-ir"),
         isTTY,
         prompt: isTTY ? (question) => new Promise((resolve) => {
             const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

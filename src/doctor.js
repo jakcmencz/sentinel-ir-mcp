@@ -238,11 +238,11 @@ function npmTls(env) {
     return t;
 }
 
-// npm dist-tags of sentinel-ir-mcp, or null when the registry does not answer in time.
+// npm dist-tags of pkg, or null when the registry does not answer in time.
 // Uses npm_config_registry and the proxy npm would use; follows up to 3 redirects.
-function fetchDistTags(env, timeoutMs = 3000, tls = npmTls(env)) {
+function fetchDistTags(env, timeoutMs = 3000, tls = npmTls(env), pkg = "sentinel-ir-mcp") {
     return new Promise((resolve) => {
-        if (tls === null) { resolve(null); return; }
+        if (tls === null || !/^[a-z0-9-]+$/.test(pkg)) { resolve(null); return; }
         let open = [];
         let done = false;
         const finish = (v) => {
@@ -280,7 +280,7 @@ function fetchDistTags(env, timeoutMs = 3000, tls = npmTls(env)) {
         };
         let url;
         try {
-            url = new URL("-/package/sentinel-ir-mcp/dist-tags", (env.npm_config_registry || "https://registry.npmjs.org/").replace(/\/?$/, "/"));
+            url = new URL(`-/package/${pkg}/dist-tags`, (env.npm_config_registry || "https://registry.npmjs.org/").replace(/\/?$/, "/"));
         } catch { finish(null); return; }
         get(url, 0);
     });
@@ -288,7 +288,7 @@ function fetchDistTags(env, timeoutMs = 3000, tls = npmTls(env)) {
 
 // fetchDistTags in a child process that is killed on timeout: a DNS lookup that never answers
 // cannot be cancelled and would keep doctor's own process alive for up to 30 s.
-function fetchDistTagsIsolated(env, timeoutMs = 3000) {
+function fetchDistTagsIsolated(env, timeoutMs = 3000, pkg = "sentinel-ir-mcp") {
     return new Promise((resolve) => {
         let out = "";
         let child;
@@ -303,7 +303,7 @@ function fetchDistTagsIsolated(env, timeoutMs = 3000) {
         const timer = setTimeout(() => finish(null), timeoutMs + 1000);
         try {
             child = require("child_process").spawn(process.execPath,
-                ["-e", `require(process.argv[1]).fetchDistTags(process.env, ${Number(timeoutMs)}).then((t) => process.stdout.write(JSON.stringify(t) + "\\n"))`, __filename],
+                ["-e", `require(process.argv[1]).fetchDistTags(process.env, ${Number(timeoutMs)}, undefined, process.argv[2]).then((t) => process.stdout.write(JSON.stringify(t) + "\\n"))`, __filename, pkg],
                 { env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
         } catch { finish(null); return; }
         child.on("error", () => finish(null));
@@ -358,6 +358,38 @@ async function checkUpdate(io, add) {
     add("warn", "package.update", `This is sentinel-ir-mcp ${version}, npm has ${newest} (${tag}); this copy runs from ${where}`, fix);
 }
 
+// sentinel-ir-mcp depends on a ^ range of sentinel-ir, so a new install gets the newest
+// sentinel-ir in it. A copy npx already has keeps the sentinel-ir it got then, until npm's
+// stable-X.Y tag moves to a newer sentinel-ir-mcp. Warns when npm has a newer sentinel-ir in the range.
+async function checkIrUpdate(io, add) {
+    if (typeof io.fetchIrTags !== "function") return;
+    const ir = io.irVersion || irVersion();
+    const tags = await io.fetchIrTags(io.env);
+    const newest = tags && Object.prototype.hasOwnProperty.call(tags, "latest") ? tags.latest : undefined;
+    if (typeof newest !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(newest)) {
+        add("skip", "package.analyzer", "No usable answer from the npm registry about a newer sentinel-ir");
+        return;
+    }
+    const [maj, min] = IR_MIN.split(".").map(Number);
+    const [nMaj, nMin] = newest.split(".").map(Number);
+    const inRange = nMaj === maj && (maj > 0 || nMin === min);
+    if (!inRange || !olderThan(ir, newest)) {
+        add("ok", "package.analyzer", inRange || !olderThan(ir, newest)
+            ? `sentinel-ir ${ir} is the newest release this sentinel-ir-mcp uses (${dependencies["sentinel-ir"]})`
+            : `sentinel-ir ${ir}; npm's newest ${newest} is outside ${dependencies["sentinel-ir"]} and comes with a newer sentinel-ir-mcp`);
+        return;
+    }
+    const spec = `sentinel-ir-mcp@stable-${version.split(".").slice(0, 2).join(".")}`;
+    const globals = io.globalDirs().flatMap((g) => [g, realDir(g)]);
+    const from = installKind(io.packageDir || PACKAGE_DIR, globals);
+    const fix = {
+        npx: `Close the client and delete ${from.dir} (npm 11 can also: npm cache npx rm ${from.key}); the client downloads it again with sentinel-ir ${newest} on its next start`,
+        global: `Run: npm install -g ${spec}`,
+        other: `Run: npm update sentinel-ir (in ${from.dir})`
+    }[from.kind];
+    add("warn", "package.analyzer", `This copy runs sentinel-ir ${ir}, npm has ${newest} with analyzer fixes; npx keeps the sentinel-ir it downloaded until a newer sentinel-ir-mcp is released`, fix);
+}
+
 // npm's cache folder: the one this copy was started from by npx, else npm's default.
 function npmCacheDir(env, platform) {
     const marker = `${path.sep}_npx${path.sep}`;
@@ -398,7 +430,8 @@ function staleNpxCopies(cacheDir) {
         const mcp = readVersion(path.join(mod, "sentinel-ir-mcp", "package.json"));
         if (!olderThan(ir, IR_MIN) && !olderThan(mcp, version)) continue;
         const spec = npxSpec(key, mcp);
-        // npx looks a tag up again on every start, so such a copy updates itself.
+        // npx looks a tag up again on every start, so such a copy updates itself when the
+        // tag moves to a newer sentinel-ir-mcp (checkIrUpdate covers a newer sentinel-ir alone).
         if (spec && TAG_SPEC.test(spec)) continue;
         stale.push({ key, dir, spec, mcp, ir });
     }
@@ -635,6 +668,7 @@ async function runDoctor(opts, io) {
             npxCopyDir() ? `Close the client, delete ${npxCopyDir()}, then run: npx -y ${PACKAGE_SPEC} setup ${setupHint}` : `Reinstall it so that npm installs sentinel-ir ${dependencies["sentinel-ir"]}.`);
     } else add("ok", "package", `sentinel-ir-mcp ${version}, sentinel-ir ${ir}`);
     await checkUpdate(io, add);
+    await checkIrUpdate(io, add);
     checkGlobalInstall(io, add);
     checkNpxCache(io.env, io.platform, add, setupHint);
     checkNpmPolicy(io, project, add);

@@ -28,6 +28,11 @@ Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
 - Scripts: `yq eval` (YAML only) is no longer `critical`, and a `critical`
   script always names why in `forbidden` (`eval`, `process_spawn`); before,
   `eval "$(ssh-agent -s)"` was `critical` with an empty `forbidden`.
+- `doctor` asks npm for the newest `sentinel-ir` and warns when the running
+  copy has an older one in its range (`package.analyzer`), with the folder to
+  delete. A new install already gets the newest `sentinel-ir` in the range,
+  but a copy `npx` cached keeps the one it got until the next
+  `sentinel-ir-mcp` release.
 
 **0.5.26** uses `sentinel-ir` 0.5.26:
 - A local `const location` that holds text, a number or a new object is

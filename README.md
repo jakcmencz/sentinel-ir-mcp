@@ -191,7 +191,7 @@ Claude Code, `setup` prints a PowerShell and a Command Prompt version of the
 command. What was measured on which system: [COMPATIBILITY.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/COMPATIBILITY.md).
 
 `doctor` checks Node.js, the package version (and asks the npm registry, or
-`npm_config_registry`, through npm's proxy settings, whether its `stable-X.Y` tag has a newer release), the client config (valid JSON, a
+`npm_config_registry`, through npm's proxy settings, whether its `stable-X.Y` tag has a newer release and whether a newer `sentinel-ir` is out), the client config (valid JSON, a
 `"sentinel-ir"` entry that starts `sentinel-ir-mcp`, existing folders), then
 starts **its own** server with the same folders, performs a real MCP
 handshake, expects exactly the three tools and calls `analyze_directory` with
@@ -223,11 +223,16 @@ with the `sentinel-ir` it got then, even when newer versions are on npm
 `--prefer-online` and `npm cache clean --force` did not change it; other npm
 versions may refresh a range, a pinned version such as `@0.5.8` never changes). The tag
 `setup` writes since 0.5.1 (`@stable-0.5`) is looked up again on every start
-instead. If a client still starts an old copy:
+instead. `sentinel-ir-mcp` depends on a `^` range of `sentinel-ir`, so a new
+install gets the newest `sentinel-ir` in it; a cached copy keeps the
+`sentinel-ir` it got until `@stable-0.5` moves to a newer `sentinel-ir-mcp`.
+Since 0.5.27 `doctor` warns about that (`package.analyzer`). Every
+`sentinel-ir` release runs this package's tests before it is published. If a
+client still starts an old copy:
 
 1. Run `npx -y sentinel-ir-mcp@stable-0.5 doctor`. It prints the versions it
    runs and lists every cached copy with a `sentinel-ir` older than the
-   version it needs, with its folder.
+   version it needs or than the newest on npm, with its folder.
 2. Close the client app and delete those folders (npm 11 can also do it:
    `npm cache npx rm <key>`; npm 10 has no such command). Deleting the whole `_npx` folder in npm's cache also works
    (`npm config get cache` shows where it is; usually `~/.npm/_npx`, on
