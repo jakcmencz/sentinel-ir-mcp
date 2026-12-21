@@ -370,17 +370,17 @@ async function checkIrUpdate(io, add) {
     const [maj, min] = IR_MIN.split(".").map(Number);
     const release = (v) => typeof v === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v);
     const tag = (t) => (tags && Object.prototype.hasOwnProperty.call(tags, t) ? tags[t] : undefined);
-    // a stable-X.Y tag names the newest in the range even after latest moved past it
-    const stable = tag(maj > 0 ? `stable-${maj}` : `stable-${maj}.${min}`);
-    const newest = release(stable) ? stable : tag("latest");
-    if (!release(newest)) {
+    const inRange = (v) => { const [a, b] = v.split(".").map(Number); return a === maj && (maj > 0 || b === min); };
+    // a stable-X.Y tag names a release in the range even after latest moved past it
+    const found = [tag(maj > 0 ? `stable-${maj}` : `stable-${maj}.${min}`), tag("latest")].filter(release);
+    if (!found.length) {
         add("skip", "package.analyzer", "No usable answer from the npm registry about a newer sentinel-ir");
         return null;
     }
-    const [nMaj, nMin] = newest.split(".").map(Number);
-    if (nMaj !== maj || (maj === 0 && nMin !== min)) {
-        if (olderThan(newest, IR_MIN)) add("ok", "package.analyzer", `sentinel-ir ${ir} is the newest release this sentinel-ir-mcp uses (${range})`);
-        else add("skip", "package.analyzer", `npm's newest sentinel-ir ${newest} is outside ${range}; doctor cannot tell the newest release in the range`);
+    const newest = found.filter(inRange).reduce((a, b) => (olderThan(a, b) ? b : a), null);
+    if (!newest) {
+        if (found.every((v) => olderThan(v, IR_MIN))) add("ok", "package.analyzer", `sentinel-ir ${ir} is the newest release this sentinel-ir-mcp uses (${range})`);
+        else add("skip", "package.analyzer", `npm's newest sentinel-ir ${found[found.length - 1]} is outside ${range}; doctor cannot tell the newest release in the range`);
         return null;
     }
     if (!olderThan(ir, newest)) {
@@ -443,8 +443,9 @@ function staleNpxCopies(cacheDir, newestIr = null, skipDir = null) {
         if (!olderThan(ir, IR_MIN) && !olderThan(mcp, version) && !behind) continue;
         const spec = npxSpec(key, mcp);
         // npx looks a tag up again on every start, so such a copy updates itself when the
-        // tag moves to a newer sentinel-ir-mcp, but not for a newer sentinel-ir alone.
-        if (spec && TAG_SPEC.test(spec) && !behind) continue;
+        // tag moves to a newer sentinel-ir-mcp (one older than this copy: it already has),
+        // but not for a newer sentinel-ir alone.
+        if (spec && TAG_SPEC.test(spec) && (!behind || olderThan(mcp, version))) continue;
         stale.push({ key, dir, spec, mcp, ir, behind: behind && !olderThan(ir, IR_MIN) && !olderThan(mcp, version) });
     }
     return stale;
