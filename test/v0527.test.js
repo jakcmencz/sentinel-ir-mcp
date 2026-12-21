@@ -180,3 +180,18 @@ test("mixed-case CI folders are entered like the lower-case ones", async () => {
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+test("sentinel-ir 0.5.30: yq eval in a CI script is not critical; a critical script names why", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-ir-mcp-yq-")));
+    try {
+        fs.mkdirSync(path.join(root, ".github", "scripts"), { recursive: true });
+        fs.writeFileSync(path.join(root, ".github", "scripts", "check.sh"), "for f in *.yml; do\n  yq eval '.jobs' \"$f\"\ndone\n");
+        fs.writeFileSync(path.join(root, ".github", "scripts", "agent.sh"), "eval \"$(ssh-agent -s)\"\n");
+        const files = byPath(await analyzeDirectory(".", [root], LIMITS));
+        assert.equal(files[".github/scripts/check.sh"].risk, "medium");
+        assert.deepEqual(files[".github/scripts/agent.sh"].forbidden, ["eval"]);
+        assert.equal(files[".github/scripts/agent.sh"].risk, "critical");
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
