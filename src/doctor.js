@@ -443,9 +443,9 @@ function staleNpxCopies(cacheDir, newestIr = null, skipDir = null) {
         if (!olderThan(ir, IR_MIN) && !olderThan(mcp, version) && !behind) continue;
         const spec = npxSpec(key, mcp);
         // npx looks a tag up again on every start, so such a copy updates itself when the
-        // tag moves to a newer sentinel-ir-mcp (one older than this copy: it already has),
-        // but not for a newer sentinel-ir alone.
-        if (spec && TAG_SPEC.test(spec) && (!behind || olderThan(mcp, version))) continue;
+        // tag moves to a newer sentinel-ir-mcp, but an in-place update may keep the
+        // sentinel-ir it has, so one behind npm's newest is named anyway.
+        if (spec && TAG_SPEC.test(spec) && !behind) continue;
         stale.push({ key, dir, spec, mcp, ir, behind: behind && !olderThan(ir, IR_MIN) && !olderThan(mcp, version) });
     }
     return stale;

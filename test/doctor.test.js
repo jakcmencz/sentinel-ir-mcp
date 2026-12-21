@@ -748,7 +748,6 @@ test("doctor names other npx-cached copies, tags included, that run an older sen
         const running = fakeNpxCopy(cache, npxKey("sentinel-ir-mcp@stable-0.5"), "sentinel-ir-mcp@stable-0.5", version, IR_MIN);
         const latest = fakeNpxCopy(cache, npxKey("sentinel-ir-mcp@latest"), "sentinel-ir-mcp@latest", version, IR_MIN);
         const current = fakeNpxCopy(cache, "eee5", "sentinel-ir-mcp@0.5", version, newest);
-        const moved = fakeNpxCopy(cache, npxKey("sentinel-ir-mcp"), "sentinel-ir-mcp", "0.5.1", "0.5.2");
         const io = { fetchIrTags: async () => ({ latest: newest }), packageDir: path.join(running, "node_modules", "sentinel-ir-mcp") };
         const { report } = await doctorJson(sb, [], { env: { npm_config_cache: cache }, io });
         const warns = byId(report, "npx.cache");
@@ -756,7 +755,6 @@ test("doctor names other npx-cached copies, tags included, that run an older sen
         assert.ok(warns[0].message.includes(latest));
         assert.match(warns[0].message, new RegExp(`a client entry with sentinel-ir-mcp@latest keeps starting it, and npm has sentinel-ir ${newest.replace(/\./g, "\\.")} with analyzer fixes$`));
         assert.ok(!warns.some((w) => w.message.includes(current)));
-        assert.ok(!warns.some((w) => w.message.includes(moved)), "a tag copy older than this sentinel-ir-mcp is refreshed by npx");
         assert.equal(byId(report, "package.analyzer")[0].status, "warn", "the running copy is reported once, by package.analyzer");
         const offline = await doctorJson(sb, [], { env: { npm_config_cache: cache }, io: { packageDir: io.packageDir } });
         assert.deepEqual(byId(offline.report, "npx.cache").map((c) => c.status), ["ok"], "without an answer from npm only the minimum counts");
