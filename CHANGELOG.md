@@ -29,8 +29,9 @@ Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
   script always names why in `forbidden` (`eval`, `process_spawn`); before,
   `eval "$(ssh-agent -s)"` was `critical` with an empty `forbidden`.
 - `doctor` asks npm for the newest `sentinel-ir` and warns when the running
-  copy has an older one in its range (`package.analyzer`), with the folder to
-  delete. A new install already gets the newest `sentinel-ir` in the range,
+  copy (`package.analyzer`) or another copy in the `npx` cache (`npx.cache`)
+  has an older one in its range, with the folder to delete. When npm's
+  `latest` is past the range, it says it cannot tell. A new install already gets the newest `sentinel-ir` in the range,
   but a copy `npx` cached keeps the one it got until the next
   `sentinel-ir-mcp` release.
 

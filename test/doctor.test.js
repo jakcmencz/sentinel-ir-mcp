@@ -697,7 +697,7 @@ test("doctor warns when npm has a newer sentinel-ir in the range than the copy r
         const newer = await check({ latest: `${maj}.${min}.999` }, { packageDir: npxDir, irVersion: `${maj}.${min}.1` });
         assert.equal(newer.status, "warn");
         assert.match(newer.message, new RegExp(`runs sentinel-ir ${maj}\\.${min}\\.1, npm has ${maj}\\.${min}\\.999`));
-        assert.match(newer.fix, /delete .*abc123def4567890 \(npm 11 can also: npm cache npx rm abc123def4567890\); the client downloads it again/);
+        assert.match(newer.fix, /delete .*abc123def4567890 \(npm 11 can also: npm cache npx rm abc123def4567890\); on its next start the client downloads it again with the newest sentinel-ir npm allows \(an npm\.policy warning below means an older one\)$/);
         assert.equal(newer.code, 0, "a newer sentinel-ir is a warning, not a failure");
         const global = await check({ latest: `${maj}.${min}.999` }, { packageDir: "/usr/lib/node_modules/sentinel-ir-mcp", irVersion: `${maj}.${min}.1` });
         assert.match(global.fix, /^Run: npm install -g sentinel-ir-mcp@stable-/);
@@ -706,9 +706,14 @@ test("doctor warns when npm has a newer sentinel-ir in the range than the copy r
         assert.match((await check({ latest: ir })).message, /is the newest release this sentinel-ir-mcp uses/);
         assert.equal((await check({ latest: "0.0.1" })).status, "ok", "older on npm");
         const outside = await check({ latest: `${Number(maj) + 1}.0.0` });
-        assert.equal(outside.status, "ok");
-        assert.match(outside.message, /outside \^.* and comes with a newer sentinel-ir-mcp/);
-        if (maj === "0") assert.equal((await check({ latest: `0.${Number(min) + 1}.0` })).status, "ok", "^0.x does not take the next minor");
+        assert.equal(outside.status, "skip", "latest past the range does not say whether a newer release in the range exists");
+        assert.match(outside.message, /outside \^.*; doctor cannot tell the newest release in the range/);
+        if (maj === "0") {
+            assert.equal((await check({ latest: `0.${Number(min) + 1}.0` })).status, "skip", "^0.x does not take the next minor");
+            const viaStable = await check({ latest: `0.${Number(min) + 1}.0`, [`stable-0.${min}`]: `0.${min}.999` }, { irVersion: `0.${min}.1` });
+            assert.equal(viaStable.status, "warn", "a stable-0.x tag names the newest in the range");
+            assert.match(viaStable.message, new RegExp(`npm has 0\\.${min}\\.999`));
+        }
         for (const bad of [null, {}, { latest: "0.5.99-beta.1" }, { latest: 5 }, JSON.parse('{"__proto__":{"latest":"0.5.999"}}')]) {
             assert.equal((await check(bad)).status, "skip", JSON.stringify(bad));
         }
@@ -728,4 +733,27 @@ test("fetchDistTagsIsolated asks for the package it is given", async () => {
         assert.equal(await fetchDistTags(env, 3000, undefined, "../x"), null);
         assert.deepEqual(asked, ["/-/package/sentinel-ir/dist-tags"]);
     } finally { server.close(); }
+});
+
+test("doctor names other npx-cached copies, tags included, that run an older sentinel-ir than npm has", async () => {
+    const sb = sandbox();
+    try {
+        const cache = path.join(sb.base, "npm-cache");
+        const { version } = require("../package.json");
+        const [maj, min] = IR_MIN.split(".");
+        const newest = `${maj}.${min}.999`;
+        const running = fakeNpxCopy(cache, npxKey("sentinel-ir-mcp@stable-0.5"), "sentinel-ir-mcp@stable-0.5", version, IR_MIN);
+        const latest = fakeNpxCopy(cache, npxKey("sentinel-ir-mcp@latest"), "sentinel-ir-mcp@latest", version, IR_MIN);
+        const current = fakeNpxCopy(cache, "eee5", "sentinel-ir-mcp@0.5", version, newest);
+        const io = { fetchIrTags: async () => ({ latest: newest }), packageDir: path.join(running, "node_modules", "sentinel-ir-mcp") };
+        const { report } = await doctorJson(sb, [], { env: { npm_config_cache: cache }, io });
+        const warns = byId(report, "npx.cache");
+        assert.equal(warns.length, 1, JSON.stringify(warns));
+        assert.ok(warns[0].message.includes(latest));
+        assert.match(warns[0].message, new RegExp(`a client entry with sentinel-ir-mcp@latest keeps starting it, and npm has sentinel-ir ${newest.replace(/\./g, "\\.")} with analyzer fixes$`));
+        assert.ok(!warns.some((w) => w.message.includes(current)));
+        assert.equal(byId(report, "package.analyzer")[0].status, "warn", "the running copy is reported once, by package.analyzer");
+        const offline = await doctorJson(sb, [], { env: { npm_config_cache: cache }, io: { packageDir: io.packageDir } });
+        assert.deepEqual(byId(offline.report, "npx.cache").map((c) => c.status), ["ok"], "without an answer from npm only the minimum counts");
+    } finally { sb.cleanup(); }
 });

@@ -360,34 +360,43 @@ async function checkUpdate(io, add) {
 
 // sentinel-ir-mcp depends on a ^ range of sentinel-ir, so a new install gets the newest
 // sentinel-ir in it. A copy npx already has keeps the sentinel-ir it got then, until npm's
-// stable-X.Y tag moves to a newer sentinel-ir-mcp. Warns when npm has a newer sentinel-ir in the range.
+// stable-X.Y tag moves to a newer sentinel-ir-mcp. Warns when npm has a newer sentinel-ir in
+// the range; returns that version (or null) for the npx cache check.
 async function checkIrUpdate(io, add) {
-    if (typeof io.fetchIrTags !== "function") return;
+    if (typeof io.fetchIrTags !== "function") return null;
     const ir = io.irVersion || irVersion();
+    const range = dependencies["sentinel-ir"];
     const tags = await io.fetchIrTags(io.env);
-    const newest = tags && Object.prototype.hasOwnProperty.call(tags, "latest") ? tags.latest : undefined;
-    if (typeof newest !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(newest)) {
-        add("skip", "package.analyzer", "No usable answer from the npm registry about a newer sentinel-ir");
-        return;
-    }
     const [maj, min] = IR_MIN.split(".").map(Number);
+    const release = (v) => typeof v === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v);
+    const tag = (t) => (tags && Object.prototype.hasOwnProperty.call(tags, t) ? tags[t] : undefined);
+    // a stable-X.Y tag names the newest in the range even after latest moved past it
+    const stable = tag(maj > 0 ? `stable-${maj}` : `stable-${maj}.${min}`);
+    const newest = release(stable) ? stable : tag("latest");
+    if (!release(newest)) {
+        add("skip", "package.analyzer", "No usable answer from the npm registry about a newer sentinel-ir");
+        return null;
+    }
     const [nMaj, nMin] = newest.split(".").map(Number);
-    const inRange = nMaj === maj && (maj > 0 || nMin === min);
-    if (!inRange || !olderThan(ir, newest)) {
-        add("ok", "package.analyzer", inRange || !olderThan(ir, newest)
-            ? `sentinel-ir ${ir} is the newest release this sentinel-ir-mcp uses (${dependencies["sentinel-ir"]})`
-            : `sentinel-ir ${ir}; npm's newest ${newest} is outside ${dependencies["sentinel-ir"]} and comes with a newer sentinel-ir-mcp`);
-        return;
+    if (nMaj !== maj || (maj === 0 && nMin !== min)) {
+        if (olderThan(newest, IR_MIN)) add("ok", "package.analyzer", `sentinel-ir ${ir} is the newest release this sentinel-ir-mcp uses (${range})`);
+        else add("skip", "package.analyzer", `npm's newest sentinel-ir ${newest} is outside ${range}; doctor cannot tell the newest release in the range`);
+        return null;
+    }
+    if (!olderThan(ir, newest)) {
+        add("ok", "package.analyzer", `sentinel-ir ${ir} is the newest release this sentinel-ir-mcp uses (${range})`);
+        return newest;
     }
     const spec = `sentinel-ir-mcp@stable-${version.split(".").slice(0, 2).join(".")}`;
     const globals = io.globalDirs().flatMap((g) => [g, realDir(g)]);
     const from = installKind(io.packageDir || PACKAGE_DIR, globals);
     const fix = {
-        npx: `Close the client and delete ${from.dir} (npm 11 can also: npm cache npx rm ${from.key}); the client downloads it again with sentinel-ir ${newest} on its next start`,
+        npx: `Close the client and delete ${from.dir} (npm 11 can also: npm cache npx rm ${from.key}); on its next start the client downloads it again with the newest sentinel-ir npm allows (an npm.policy warning below means an older one)`,
         global: `Run: npm install -g ${spec}`,
         other: `Run: npm update sentinel-ir (in ${from.dir})`
     }[from.kind];
     add("warn", "package.analyzer", `This copy runs sentinel-ir ${ir}, npm has ${newest} with analyzer fixes; npx keeps the sentinel-ir it downloaded until a newer sentinel-ir-mcp is released`, fix);
+    return newest;
 }
 
 // npm's cache folder: the one this copy was started from by npx, else npm's default.
@@ -413,8 +422,9 @@ function npxSpec(key, mcp) {
 }
 
 // Copies of sentinel-ir-mcp that npx cached and whose sentinel-ir is older
-// than this release needs. npx keeps starting such a copy for its spec.
-function staleNpxCopies(cacheDir) {
+// than this release needs (or than newestIr, npm's newest in the range).
+// npx keeps starting such a copy for its spec.
+function staleNpxCopies(cacheDir, newestIr = null, skipDir = null) {
     const root = path.join(cacheDir, "_npx");
     let keys;
     try { keys = fs.readdirSync(root); } catch { return []; }
@@ -428,12 +438,14 @@ function staleNpxCopies(cacheDir) {
         const nested = path.join(mod, "sentinel-ir-mcp", "node_modules", "sentinel-ir", "package.json");
         const ir = readVersion(fs.existsSync(nested) ? nested : path.join(mod, "sentinel-ir", "package.json"));
         const mcp = readVersion(path.join(mod, "sentinel-ir-mcp", "package.json"));
-        if (!olderThan(ir, IR_MIN) && !olderThan(mcp, version)) continue;
+        if (skipDir && sameDir(realDir(dir), realDir(skipDir))) continue;
+        const behind = Boolean(newestIr) && olderThan(ir, newestIr);
+        if (!olderThan(ir, IR_MIN) && !olderThan(mcp, version) && !behind) continue;
         const spec = npxSpec(key, mcp);
         // npx looks a tag up again on every start, so such a copy updates itself when the
-        // tag moves to a newer sentinel-ir-mcp (checkIrUpdate covers a newer sentinel-ir alone).
-        if (spec && TAG_SPEC.test(spec)) continue;
-        stale.push({ key, dir, spec, mcp, ir });
+        // tag moves to a newer sentinel-ir-mcp, but not for a newer sentinel-ir alone.
+        if (spec && TAG_SPEC.test(spec) && !behind) continue;
+        stale.push({ key, dir, spec, mcp, ir, behind: behind && !olderThan(ir, IR_MIN) && !olderThan(mcp, version) });
     }
     return stale;
 }
@@ -453,16 +465,17 @@ function checkGlobalInstall(io, add) {
     }
 }
 
-function checkNpxCache(env, platform, add, setupHint) {
+function checkNpxCache(env, platform, add, setupHint, newestIr = null, packageDir = PACKAGE_DIR) {
     const cacheDir = npmCacheDir(env, platform);
-    const stale = staleNpxCopies(cacheDir);
+    const stale = staleNpxCopies(cacheDir, newestIr, npxCopyDir(packageDir));
     if (stale.length === 0) {
         add("ok", "npx.cache", `npx cache (${path.join(cacheDir, "_npx")}): no pinned copy older than sentinel-ir-mcp ${version} / sentinel-ir ${IR_MIN}`);
         return;
     }
     for (const c of stale) {
         const who = c.spec ? `a client entry with ${c.spec} keeps starting it` : "a client entry with the version or range it was downloaded for keeps starting it";
-        add("warn", "npx.cache", `The npx cache still holds sentinel-ir-mcp ${c.mcp} (sentinel-ir ${c.ir}) in ${c.dir}; ${who}, and versions older than sentinel-ir-mcp ${version} / sentinel-ir ${IR_MIN} miss fixes`,
+        const why = c.behind ? `npm has sentinel-ir ${newestIr} with analyzer fixes` : `versions older than sentinel-ir-mcp ${version} / sentinel-ir ${IR_MIN} miss fixes`;
+        add("warn", "npx.cache", `The npx cache still holds sentinel-ir-mcp ${c.mcp} (sentinel-ir ${c.ir}) in ${c.dir}; ${who}, and ${why}`,
             `Close the client, delete that folder (npm 11 can also: npm cache npx rm ${c.key}), then run: npx -y ${PACKAGE_SPEC} setup ${setupHint}`);
     }
 }
@@ -668,9 +681,9 @@ async function runDoctor(opts, io) {
             npxCopyDir() ? `Close the client, delete ${npxCopyDir()}, then run: npx -y ${PACKAGE_SPEC} setup ${setupHint}` : `Reinstall it so that npm installs sentinel-ir ${dependencies["sentinel-ir"]}.`);
     } else add("ok", "package", `sentinel-ir-mcp ${version}, sentinel-ir ${ir}`);
     await checkUpdate(io, add);
-    await checkIrUpdate(io, add);
+    const newestIr = await checkIrUpdate(io, add);
     checkGlobalInstall(io, add);
-    checkNpxCache(io.env, io.platform, add, setupHint);
+    checkNpxCache(io.env, io.platform, add, setupHint, newestIr, io.packageDir || PACKAGE_DIR);
     checkNpmPolicy(io, project, add);
 
     if (opts.client && !Object.prototype.hasOwnProperty.call(CLIENTS, opts.client)) {
