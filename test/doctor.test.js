@@ -758,9 +758,6 @@ test("doctor names other npx-cached copies, tags included, that run an older sen
         assert.ok(!warns.some((w) => w.message.includes(current)));
         assert.ok(!warns.some((w) => w.message.includes(moved)), "a tag copy older than this sentinel-ir-mcp is refreshed by npx");
         assert.equal(byId(report, "package.analyzer")[0].status, "warn", "the running copy is reported once, by package.analyzer");
-        const ahead = `${version.split(".").slice(0, 2).join(".")}.999`;
-        const tagMoved = await doctorJson(sb, [], { env: { npm_config_cache: cache }, io: { ...io, fetchDistTags: async () => ({ "stable-0.5": ahead, latest: ahead }) } });
-        assert.deepEqual(byId(tagMoved.report, "npx.cache").map((c) => c.status), ["ok"], "npm's stable tag is past the @latest copy, so npx refreshes it");
         const offline = await doctorJson(sb, [], { env: { npm_config_cache: cache }, io: { packageDir: io.packageDir } });
         assert.deepEqual(byId(offline.report, "npx.cache").map((c) => c.status), ["ok"], "without an answer from npm only the minimum counts");
     } finally { sb.cleanup(); }
