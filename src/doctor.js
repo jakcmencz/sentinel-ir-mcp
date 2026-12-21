@@ -340,11 +340,11 @@ async function checkUpdate(io, add) {
     }
     if (newest === version) {
         add("ok", "package.update", `sentinel-ir-mcp ${version} is the newest ${tag} on npm`);
-        return;
+        return newest;
     }
     if (!olderThan(version, newest)) {
         add("ok", "package.update", `sentinel-ir-mcp ${version} is newer than npm's ${tag} (${newest})`);
-        return;
+        return newest;
     }
     const spec = `sentinel-ir-mcp@${tag}`;
     const globals = io.globalDirs().flatMap((g) => [g, realDir(g)]);
@@ -356,6 +356,7 @@ async function checkUpdate(io, add) {
         other: `Run the current version: npx -y ${spec} doctor`
     }[from.kind];
     add("warn", "package.update", `This is sentinel-ir-mcp ${version}, npm has ${newest} (${tag}); this copy runs from ${where}`, fix);
+    return newest;
 }
 
 // sentinel-ir-mcp depends on a ^ range of sentinel-ir, so a new install gets the newest
@@ -424,7 +425,8 @@ function npxSpec(key, mcp) {
 // Copies of sentinel-ir-mcp that npx cached and whose sentinel-ir is older
 // than this release needs (or than newestIr, npm's newest in the range).
 // npx keeps starting such a copy for its spec.
-function staleNpxCopies(cacheDir, newestIr = null, skipDir = null) {
+function staleNpxCopies(cacheDir, newestIr = null, skipDir = null, newestMcp = null) {
+    const tagged = newestMcp && olderThan(version, newestMcp) ? newestMcp : version;
     const root = path.join(cacheDir, "_npx");
     let keys;
     try { keys = fs.readdirSync(root); } catch { return []; }
@@ -443,9 +445,9 @@ function staleNpxCopies(cacheDir, newestIr = null, skipDir = null) {
         if (!olderThan(ir, IR_MIN) && !olderThan(mcp, version) && !behind) continue;
         const spec = npxSpec(key, mcp);
         // npx looks a tag up again on every start, so such a copy updates itself when the
-        // tag moves to a newer sentinel-ir-mcp (one older than this copy: it already has),
-        // but not for a newer sentinel-ir alone.
-        if (spec && TAG_SPEC.test(spec) && (!behind || olderThan(mcp, version))) continue;
+        // tag moves to a newer sentinel-ir-mcp (a copy older than npm's stable tag or this one:
+        // it already has), but not for a newer sentinel-ir alone.
+        if (spec && TAG_SPEC.test(spec) && (!behind || olderThan(mcp, tagged))) continue;
         stale.push({ key, dir, spec, mcp, ir, behind: behind && !olderThan(ir, IR_MIN) && !olderThan(mcp, version) });
     }
     return stale;
@@ -466,9 +468,9 @@ function checkGlobalInstall(io, add) {
     }
 }
 
-function checkNpxCache(env, platform, add, setupHint, newestIr = null, packageDir = PACKAGE_DIR) {
+function checkNpxCache(env, platform, add, setupHint, newestIr = null, packageDir = PACKAGE_DIR, newestMcp = null) {
     const cacheDir = npmCacheDir(env, platform);
-    const stale = staleNpxCopies(cacheDir, newestIr, npxCopyDir(packageDir));
+    const stale = staleNpxCopies(cacheDir, newestIr, npxCopyDir(packageDir), newestMcp);
     if (stale.length === 0) {
         add("ok", "npx.cache", `npx cache (${path.join(cacheDir, "_npx")}): no pinned copy older than sentinel-ir-mcp ${version} / sentinel-ir ${IR_MIN}`);
         return;
@@ -681,10 +683,10 @@ async function runDoctor(opts, io) {
         add("fail", "package", `sentinel-ir-mcp ${version} runs sentinel-ir ${ir}, needs ${IR_MIN} or newer`,
             npxCopyDir() ? `Close the client, delete ${npxCopyDir()}, then run: npx -y ${PACKAGE_SPEC} setup ${setupHint}` : `Reinstall it so that npm installs sentinel-ir ${dependencies["sentinel-ir"]}.`);
     } else add("ok", "package", `sentinel-ir-mcp ${version}, sentinel-ir ${ir}`);
-    await checkUpdate(io, add);
+    const newestMcp = await checkUpdate(io, add);
     const newestIr = await checkIrUpdate(io, add);
     checkGlobalInstall(io, add);
-    checkNpxCache(io.env, io.platform, add, setupHint, newestIr, io.packageDir || PACKAGE_DIR);
+    checkNpxCache(io.env, io.platform, add, setupHint, newestIr, io.packageDir || PACKAGE_DIR, newestMcp);
     checkNpmPolicy(io, project, add);
 
     if (opts.client && !Object.prototype.hasOwnProperty.call(CLIENTS, opts.client)) {
