@@ -1,5 +1,6 @@
 # Sentinel-IR-MCP
 
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/18428/baseline)](https://www.bestpractices.dev/en/projects/18428/baseline-1)
 [![Glama](https://glama.ai/mcp/servers/jakcmencz/sentinel-ir-mcp/badges/score.svg)](https://glama.ai/mcp/servers/jakcmencz/sentinel-ir-mcp)
 [![MCP Registry](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fregistry.modelcontextprotocol.io%2Fv0%2Fservers%2Fio.github.jakcmencz%252Fsentinel-ir-mcp%2Fversions%2Flatest&query=%24.server.version&label=MCP%20Registry&prefix=v&color=blue)](https://registry.modelcontextprotocol.io/?q=sentinel-ir-mcp)
 [![M8ven Score](https://m8ven.ai/badge/mcp/jakcmencz/sentinel-ir-mcp?variant=verified)](https://m8ven.ai/mcp/jakcmencz/sentinel-ir-mcp)
