@@ -680,3 +680,55 @@ test("the fix doctor prints from the home folder is a setup command that works",
         assert.equal(byId(after.report, "cursor.entry")[0].status, "ok");
     } finally { sb.cleanup(); }
 });
+
+test("offline doctor recognizes the installed Node entry and skips all npm checks", async () => {
+    const sb = sandbox();
+    try {
+        const packageDir = path.join(sb.base, "local install", "node_modules", "sentinel-ir-mcp");
+        const bin = path.join(packageDir, "bin", "sentinel-ir-mcp.js");
+        fs.mkdirSync(path.dirname(bin), { recursive: true });
+        fs.writeFileSync(bin, "// never executed by doctor\n");
+        fs.writeFileSync(path.join(packageDir, "package.json"), JSON.stringify({ name: "sentinel-ir-mcp", version }));
+        const file = path.join(sb.base, "mcp.json");
+        const config = (command, args) => fs.writeFileSync(file, JSON.stringify({mcpServers: {"sentinel-ir": {command, args}}}));
+        config(process.execPath, [bin, "--exclude=secret.js", sb.project]);
+        const opts = ["--offline", "--client", "cursor", "--config", file];
+        const io = { fetchDistTags: () => { throw Error("offline registry check"); }, npmPolicy: () => { throw Error("offline npm policy check"); } };
+        let { code, report } = await doctorJson(sb, opts, { io });
+        assert.equal(code, 0, JSON.stringify(report));
+        assert.equal(byId(report, "cursor.entry")[0].status, "warn"); // other copy: not executed
+        assert.match(byId(report, "cursor.entry")[0].message, /local sentinel-ir-mcp/);
+        assert.equal(byId(report, "package.update")[0].status, "skip");
+        assert.equal(byId(report, "npx.cache").length, 0);
+        assert.equal(byId(report, "mcp.handshake")[0].status, "ok");
+        assert.match(byId(report, "mcp.call")[0].message, /file\(s\) checked/);
+        fs.unlinkSync(bin);
+        ({ code, report } = await doctorJson(sb, opts, { io }));
+        assert.equal(code, 1);
+        assert.equal(byId(report, "cursor.entry")[0].status, "fail");
+        assert.match(byId(report, "cursor.entry")[0].fix, /local installation/);
+        config("npx", ["-y", "sentinel-ir-mcp@stable-0.5", sb.project]);
+        ({ code, report } = await doctorJson(sb, opts, { io }));
+        assert.equal(code, 0);
+        assert.match(byId(report, "cursor.entry")[0].fix, /warmed cache/);
+    } finally { sb.cleanup(); }
+});
+
+test("offline doctor can inspect explicit VS Code JSON without running its configured command", async () => {
+    const sb = sandbox();
+    try {
+        const packageDir = path.join(sb.base, "node_modules", "sentinel-ir-mcp");
+        const bin = path.join(packageDir, "bin", "sentinel-ir-mcp.js");
+        fs.mkdirSync(path.dirname(bin), { recursive: true });
+        fs.writeFileSync(bin, "throw new Error('must never be run');");
+        fs.writeFileSync(path.join(packageDir, "package.json"), JSON.stringify({name:"sentinel-ir-mcp",version}));
+        const file = path.join(sb.base, "mcp.json");
+        const audit = path.join(sb.base, "audit log");
+        fs.writeFileSync(file, JSON.stringify({servers:{"sentinel-ir":{type:"stdio",command:process.execPath,args:[bin,`--audit-log=${audit}`,sb.project]}}}));
+        const {code, report} = await doctorJson(sb, ["--offline","--client","vscode","--config",file]);
+        assert.equal(code,0,JSON.stringify(report));
+        assert.match(byId(report,"vscode.entry")[0].message,/local sentinel-ir-mcp/);
+        assert.equal(byId(report,"mcp.handshake")[0].status,"ok");
+        assert.doesNotMatch(byId(report,"audit")[0].message,/npx/);
+    } finally {sb.cleanup();}
+});
