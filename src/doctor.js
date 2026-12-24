@@ -9,7 +9,7 @@ const path = require("path");
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
 const { version, dependencies } = require("../package.json");
-const { SERVER_NAME, PACKAGE_SPEC, homeOf, WORKSPACE_VAR, CLIENTS, FILE_CLIENTS, isWindowsNpxWrapper, entryExcludes, entryAuditLog, serverFlags } = require("./clients");
+const { SERVER_NAME, PACKAGE_SPEC, homeOf, WORKSPACE_VAR, CLIENTS, FILE_CLIENTS, isWindowsNpxWrapper, entryExcludes, entryAuditLog, serverFlags, shellQuote, powershellQuote } = require("./clients");
 const { AuditLogError, defaultAuditDir, normalizeAuditDir, assertOutsideProjects, logFiles, dayName, createAuditLog } = require("./auditLog");
 const { readConfig, validateProject, SetupError, hasServerEntry, sameFile } = require("./setup");
 const { createExcluder, ExcludeError } = require("./exclude");
@@ -488,8 +488,7 @@ function entrySpec(args) {
 }
 
 // Folders the configured entry passes to the server (arguments after the package).
-function entryFolders(args) {
-    const i = args.findIndex((a) => typeof a === "string" && /^sentinel-ir-mcp(@|$)/.test(a));
+function entryFolders(args, i = args.findIndex((a) => typeof a === "string" && /^sentinel-ir-mcp(@|$)/.test(a))) {
     if (i < 0) return null;
     const folders = [];
     for (let j = i + 1; j < args.length; j++) {
@@ -498,6 +497,27 @@ function entryFolders(args) {
         else if (!a.startsWith("-")) folders.push(a);
     }
     return folders;
+}
+
+// Recognize the direct Node entry used by offline installations. Do not execute
+// anything from a client config; only the doctor package's own server is started.
+function directEntry(entry, args) {
+    if (!entry || typeof entry.command !== "string" || typeof args[0] !== "string") return null;
+    const cmd = entry.command;
+    const bin = args[0];
+    const localAbsolute = (p) => path.isAbsolute(p) && !/^[\\/]{2}/.test(p);
+    if (!/^node(?:\.exe)?$/i.test(cmd) &&
+        !(localAbsolute(cmd) && /^node(?:\.exe)?$/i.test(path.basename(cmd)))) return null;
+    if (!localAbsolute(bin) || !/[\\/]sentinel-ir-mcp[\\/]bin[\\/]sentinel-ir-mcp\.js$/i.test(bin)) return null;
+    try {
+        if (localAbsolute(cmd) && !fs.statSync(cmd).isFile()) return { error: "Node executable is not a file" };
+        if (!fs.statSync(bin).isFile()) return { error: "local MCP entry point is not a file" };
+        const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(bin), "..", "package.json"), "utf8"));
+        if (pkg.name !== "sentinel-ir-mcp" || typeof pkg.version !== "string") return { error: "local MCP package metadata is invalid" };
+        return { version: pkg.version, same: sameFile(bin, BIN), sameNode: cmd === "node" || cmd === "node.exe" || sameFile(cmd, process.execPath) };
+    } catch {
+        return { error: "Node or local MCP package is missing or unreadable" };
+    }
 }
 
 // The entry's exclusions as the server will apply them; null if one is invalid.
@@ -513,9 +533,9 @@ function checkExcludes(client, label, args, file, add) {
     }
 }
 
-function checkConfig(client, file, explicit, project, add, platform, env, setupFor) {
+function checkConfig(client, file, explicit, project, add, platform, env, setupFor, offline = false) {
     const label = CLIENTS[client].label;
-    const rerun = `Run: npx -y ${PACKAGE_SPEC} setup ${setupFor(client)}`;
+    const rerun = offline ? "Restore the local Node/MCP entry in the client config (install it while online if it is missing)." : `Run: npx -y ${PACKAGE_SPEC} setup ${setupFor(client)}`;
     if (!file) {
         if (explicit) add("fail", `${client}.config`, `${label}: config location unknown on this system`, "Pass the config path with --config <file>.");
         return null;
@@ -532,21 +552,36 @@ function checkConfig(client, file, explicit, project, add, platform, env, setupF
         add("fail", `${client}.config`, `${label}: ${e.message}`, "Fix the JSON syntax in that file.");
         return null;
     }
-    const entry = data.mcpServers && Object.prototype.hasOwnProperty.call(data.mcpServers, SERVER_NAME) ? data.mcpServers[SERVER_NAME] : undefined;
+    const servers = client === "vscode" ? data.servers : data.mcpServers;
+    const entry = servers && Object.prototype.hasOwnProperty.call(servers, SERVER_NAME) ? servers[SERVER_NAME] : undefined;
     if (entry === undefined) {
         if (explicit) add("fail", `${client}.entry`, `${label}: no "${SERVER_NAME}" server in ${file}`, rerun);
         else add("skip", `${client}.entry`, `${label}: ${file} has no "${SERVER_NAME}" server`);
         return null;
     }
     const args = entry && Array.isArray(entry.args) ? entry.args : [];
-    const folders = entryFolders(args);
+    const direct = directEntry(entry, args);
+    const folders = entryFolders(args, direct ? 0 : undefined);
     if (!entry || typeof entry.command !== "string" || folders === null) {
         add("fail", `${client}.entry`, `${label}: "${SERVER_NAME}" does not start sentinel-ir-mcp (${JSON.stringify(entry)})`,
             rerun);
         return null;
     }
     const runs = `${label}: "${SERVER_NAME}" runs ${entry.command} ${args.join(" ")}`;
-    if (entry.command === "npx" && platform === "win32") {
+    if (direct) {
+        if (direct.error) {
+            add("fail", `${client}.entry`, `${label}: ${direct.error}`, `Correct the local installation path in ${file}; do not replace it with npx for offline use.`);
+            return null;
+        }
+        if (!direct.same || !direct.sameNode) {
+            add("warn", `${client}.entry`, `${runs} (local sentinel-ir-mcp ${direct.version}; doctor checks its own Node/package)`,
+                "Run doctor with the configured Node and local MCP entry point to test that copy.");
+        } else {
+            add("ok", `${client}.entry`, `${runs} (local sentinel-ir-mcp ${direct.version}; no npx needed)`);
+        }
+    } else if (offline && (entry.command === "npx" || isWindowsNpxWrapper(entry))) {
+        add("warn", `${client}.entry`, runs, "npx may need the registry or a warmed cache; use a preinstalled local Node entry to avoid npx entirely.");
+    } else if (entry.command === "npx" && platform === "win32") {
         add("warn", `${client}.entry`, runs, `On Windows a client may not find "npx" without a shell. ${rerun}`);
     } else if (/^[\^~=v]*0\.[0-4](\.|$)/.test(entrySpec(args))) {
         add("warn", `${client}.entry`, runs, `This entry stays on an older version without Rust support. ${rerun}`);
@@ -681,18 +716,23 @@ async function runDoctor(opts, io) {
         add("fail", "package", `sentinel-ir-mcp ${version} runs sentinel-ir ${ir}, needs ${IR_MIN} or newer`,
             npxCopyDir() ? `Close the client, delete ${npxCopyDir()}, then run: npx -y ${PACKAGE_SPEC} setup ${setupHint}` : `Reinstall it so that npm installs sentinel-ir ${dependencies["sentinel-ir"]}.`);
     } else add("ok", "package", `sentinel-ir-mcp ${version}, sentinel-ir ${ir}`);
-    await checkUpdate(io, add);
-    const newestIr = await checkIrUpdate(io, add);
-    checkGlobalInstall(io, add);
-    checkNpxCache(io.env, io.platform, add, setupHint, newestIr, io.packageDir || PACKAGE_DIR);
-    checkNpmPolicy(io, project, add);
+    if (opts.offline) {
+        add("skip", "package.update", "Offline mode: npm registry, global install, cache and policy checks skipped");
+    } else {
+        await checkUpdate(io, add);
+        const newestIr = await checkIrUpdate(io, add);
+        checkGlobalInstall(io, add);
+        checkNpxCache(io.env, io.platform, add, setupHint, newestIr, io.packageDir || PACKAGE_DIR);
+        checkNpmPolicy(io, project, add);
+    }
 
     if (opts.client && !Object.prototype.hasOwnProperty.call(CLIENTS, opts.client)) {
         add("fail", "client", `Unknown client "${opts.client}"`, `Use one of: ${Object.keys(CLIENTS).join(", ")} (lowercase, as written here).`);
-    } else if (opts.client && CLIENTS[opts.client].kind === "command") {
+    } else if (opts.client && CLIENTS[opts.client].kind === "command" && !(opts.client === "vscode" && opts.config)) {
         add("skip", `${opts.client}.config`, `${CLIENTS[opts.client].label} keeps its own server list; check it there (VS Code: "MCP: List Servers", Claude Code: "claude mcp list").`);
     }
-    const names = opts.client ? (CLIENTS[opts.client] && CLIENTS[opts.client].kind === "file" ? [opts.client] : []) : FILE_CLIENTS;
+    const explicitVsCode = opts.client === "vscode" && Boolean(opts.config);
+    const names = opts.client ? (CLIENTS[opts.client] && (CLIENTS[opts.client].kind === "file" || explicitVsCode) ? [opts.client] : []) : FILE_CLIENTS;
     let folders = null;
     let exclude = [];
     let audit = null;
@@ -721,12 +761,12 @@ async function runDoctor(opts, io) {
             } else if (!inProject && inGlobal) {
                 // A broken project config is still reported; Cursor may skip it and use the global one.
                 cursorFallback = true;
-                if (!projectReadable) checkConfig(client, file, true, project, add, io.platform, io.env, setupFor);
+                if (!projectReadable) checkConfig(client, file, true, project, add, io.platform, io.env, setupFor, opts.offline);
                 add("ok", "cursor.location", `Cursor: no "${SERVER_NAME}" in ${file}${projectReadable ? "" : " (it cannot be read)"}; checking the global ${globalFile}`);
                 file = globalFile;
             }
         }
-        const found = checkConfig(client, file, Boolean(opts.client), project, add, io.platform, io.env, setupFor);
+        const found = checkConfig(client, file, Boolean(opts.client), project, add, io.platform, io.env, setupFor, opts.offline);
         if (found) configured.push({ label: CLIENTS[client].label, ...found });
         if (found && folders === null) ({ folders, exclude, audit, auditBroken = false } = found);
     }
@@ -741,14 +781,20 @@ async function runDoctor(opts, io) {
             folders = [];
         }
     }
-    const ownList = opts.client && CLIENTS[opts.client] && CLIENTS[opts.client].kind === "command";
+    const ownList = opts.client && CLIENTS[opts.client] && CLIENTS[opts.client].kind === "command" && !explicitVsCode;
     const summaries = ownList ? [] : configured.length > 1 ? configured : [{ label: "", folders, exclude, audit, auditBroken }];
     if (ownList) add("skip", "exclude", `Exclusions and audit log: doctor cannot read ${CLIENTS[opts.client].label}'s entry; they are the --exclude / --audit-log options in it. The test below runs without them.`);
     for (const c of summaries) {
         const t = tag(c.label);
         for (const line of describeExcluded(c.exclude, c.folders, SKIP_DIRS)) add(line.includes("matches nothing") ? "warn" : "ok", "exclude", t + line);
-        if (c.audit) add("ok", "audit", `${t}Audit log: on, in ${c.audit.path} (${describeAuditFolder(c.audit.path)}); see it: npx -y ${PACKAGE_SPEC} log${c.audit.dir ? ` --dir "${c.audit.dir}"` : ""}`);
-        else if (!c.auditBroken) add("ok", "audit", `${t}Audit log: off (turn it on: npx -y ${PACKAGE_SPEC} setup ${setupFor(opts.client || "<your client>")} --audit-log)`);
+        const quote = io.platform === "win32" ? powershellQuote : shellQuote;
+        const logCommand = opts.offline
+            ? `${io.platform === "win32" ? "& " : ""}${quote(process.execPath)} ${quote(BIN)} log${c.audit?.dir ? ` --dir ${quote(c.audit.dir)}` : ""}`
+            : `npx -y ${PACKAGE_SPEC} log${c.audit?.dir ? ` --dir "${c.audit.dir}"` : ""}`;
+        if (c.audit) add("ok", "audit", `${t}Audit log: on, in ${c.audit.path} (${describeAuditFolder(c.audit.path)}); see it: ${logCommand}`);
+        else if (!c.auditBroken) add("ok", "audit", opts.offline
+            ? `${t}Audit log: off (to enable it, add --audit-log to the local MCP server args and restart the client)`
+            : `${t}Audit log: off (turn it on: npx -y ${PACKAGE_SPEC} setup ${setupFor(opts.client || "<your client>")} --audit-log)`);
     }
     const notConnected = !opts.client && !opts.config && configured.length === 0;
     if (notConnected) {

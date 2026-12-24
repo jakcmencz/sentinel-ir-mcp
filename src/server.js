@@ -177,6 +177,7 @@ function createServer(options = {}) {
         annotations: { title: "Analyze JavaScript, TypeScript, Python or Rust source", ...READ_ONLY }
     }, ({ code, target, language }) => guarded(async () => {
         // Nothing to analyze is not a clean result: usually the code was not passed.
+        if (Buffer.byteLength(code, "utf8") > limits.maxFileBytes) throw new AccessError(`File too large: code exceeds ${limits.maxFileBytes} UTF-8 bytes`);
         if (code.trim() === "") throw new AccessError("code is empty (or only whitespace): there is nothing to analyze. Pass the source text, or use analyze_file for a file on disk.");
         return analyzeCode(code, target, language);
     }, auditor("analyze_code", { code, target, language })));

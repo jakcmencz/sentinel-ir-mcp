@@ -31,9 +31,10 @@ backs up the old file and touches only the "sentinel-ir" entry.
   --config <file>     write this config file instead of the client's default
   --dry-run           show the change, write nothing
   --yes               write without asking`,
-    doctor: `Usage: npx -y ${PACKAGE_SPEC} doctor [--client <name>] [--project <folder>] [--global] [--config <file>] [--json]
+    doctor: `Usage: npx -y ${PACKAGE_SPEC} doctor [--client <name>] [--project <folder>] [--global] [--config <file>] [--offline] [--json]
 
 Checks Node.js, the client config and a real MCP connection to this server.
+  --offline          skip npm registry, cache and policy checks; use the local server
 Exit code 0 when all checks pass, 1 otherwise.`,
     log: `Usage: npx -y ${PACKAGE_SPEC} log [--all] [--json] [--dir <folder>]
 
@@ -60,7 +61,7 @@ const FLAGS = {
         "--global": true, "--dry-run": true, "--yes": true, "-y": true
     },
     log: { "--dir": "dir", "--all": true, "--json": true },
-    doctor: { "--client": "client", "--project": "project", "--config": "config", "--global": true, "--json": true },
+    doctor: { "--client": "client", "--project": "project", "--config": "config", "--global": true, "--offline": true, "--json": true },
     guide: {}
 };
 

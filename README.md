@@ -202,6 +202,54 @@ It never runs the command stored in the client config. Exit
 code 0 when everything passes, 1 otherwise; `--json` gives a machine-readable
 report.
 
+### Offline agents
+
+Install once while connected, into a persistent directory (not a disposable npm
+cache):
+
+```sh
+npm install --prefix sentinel-ir-local --save-exact sentinel-ir-mcp@stable-0.5
+```
+
+Keep the installation and its `node_modules`. In your MCP client's
+`mcpServers` entry (VS Code uses `servers`), use the absolute path to the
+installed entry point and your project, for example:
+
+```json
+{
+  "mcpServers": {
+    "sentinel-ir": {
+      "command": "node",
+      "args": [
+        "/absolute/path/sentinel-ir-local/node_modules/sentinel-ir-mcp/bin/sentinel-ir-mcp.js",
+        "/absolute/path/project"
+      ]
+    }
+  }
+}
+```
+
+On Windows use your absolute Windows paths (escape backslashes in JSON).
+If the client cannot find Node on its PATH, use the absolute path to Node too.
+This avoids npx entirely; `npx --offline` alone still needs a populated cache.
+The MCP server does not need an internet connection to analyze code, but an
+agent using a cloud AI model still does.
+
+From the same local installation, run the doctor without contacting npm:
+
+```sh
+node sentinel-ir-local/node_modules/sentinel-ir-mcp/bin/sentinel-ir-mcp.js doctor --offline --client cursor --config /absolute/path/project/.cursor/mcp.json --project /absolute/path/project
+```
+
+The offline check skips npm registry, global install, cache and policy checks.
+For VS Code, pass `--client vscode --config /absolute/path/to/mcp.json` to
+check an explicit JSON file with a top-level `servers` object.
+Doctor recognizes the direct local Node entry and still starts only its own
+package for the MCP handshake, never executing a command from a config file.
+Use the same Node and package configured in the client. Do not rerun
+the default npx-based setup over your offline entry unless you want to switch
+back to npx.
+
 Only `setup` writes files, and only the client config. The MCP server itself
 reads only; the one exception is the [audit log](#audit-log), if you turn it on.
 

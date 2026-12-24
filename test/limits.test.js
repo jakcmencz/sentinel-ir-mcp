@@ -151,3 +151,18 @@ test("createServer clamps limits passed in code", () => {
     assert.match(tools.analyze_file.description, /over 2097152 bytes/);
     assert.match(tools.analyze_directory.description, /after 600 s/);
 });
+
+test("analyze_code enforces the byte limit even for multibyte Unicode", async () => {
+    const c = await connectStdio(["--max-file-bytes", "24"]);
+    try {
+        const exact = "// " + "é".repeat(10) + "a";
+        assert.equal(Buffer.byteLength(exact), 24);
+        assert.equal((await call(c, "analyze_code", { code: exact })).isError, undefined);
+        const over = "// " + "é".repeat(11);
+        assert.equal(Buffer.byteLength(over), 25);
+        const rejected = await call(c, "analyze_code", { code: over });
+        assert.equal(rejected.isError, true);
+        assert.match(rejected.text, /24 UTF-8 bytes/);
+        assert.equal((await call(c, "analyze_code", { code: "let x=1;" })).isError, undefined);
+    } finally { await c.close(); }
+});
