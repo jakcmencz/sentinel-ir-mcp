@@ -87,3 +87,69 @@ test("a folder named like ..cache inside the allowed folder is inside; .. is not
         assert.throws(() => resolveInside("..", [real]), AccessError);
     } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+test("unavailable explicit folders never widen access to client roots", async () => {
+    const fx = makeFixture();
+    const c = await connectWithRoots(() => [{ uri: pathToFileURL(fx.outside).href }], {
+        roots: [require("path").join(fx.project, "removed-project")]
+    });
+    try {
+        assert.match((await call(c.client, "analyze_file", {path:"private.js"})).text,/No allowed folders/);
+        assert.match((await call(c.client, "analyze_directory", {})).text,/No allowed folders/);
+        assert.equal((await call(c.client, "analyze_code", {code:"const ok=1;"})).isError,undefined);
+    } finally { await c.close(); fx.cleanup(); }
+});
+
+test("remote root paths are rejected before any filesystem call", () => {
+    const fs = require("fs");
+    const { rootsFromUris, canonicalRoots, localFolderPath } = require("../src/paths");
+    const calls = [];
+    const originals = {realpathSync:fs.realpathSync,statSync:fs.statSync};
+    fs.realpathSync = (p) => { calls.push(p); throw new Error("touched filesystem"); };
+    fs.statSync = (p) => { calls.push(p); throw new Error("touched filesystem"); };
+    try {
+        assert.deepEqual(rootsFromUris([{uri:"file://offline.invalid/share"},{uri:"file:/noncanonical"}]),[]);
+        assert.deepEqual(canonicalRoots(["//offline.invalid/share","\\\\offline.invalid\\share"]),[]);
+    } finally { Object.assign(fs,originals); }
+    assert.deepEqual(calls,[]);
+    assert.throws(()=>localFolderPath("\\\\?\\UNC\\offline.invalid\\share","win32"),/network path/);
+    assert.equal(localFolderPath("\\\\?\\C:\\project","win32"),"C:\\project");
+});
+
+test("a real stdio client that stalls roots receives a bounded refusal and can recover", {timeout:25000}, async () => {
+    const fx = makeFixture();
+    const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+    const { BIN } = require("./helpers");
+    const client = new Client({name:"stalled-roots",version:"1"}, {capabilities:{roots:{listChanged:true}}});
+    let stalled = true;
+    client.setRequestHandler(ListRootsRequestSchema, async () => {
+        if (stalled) await new Promise(() => {});
+        return {roots:[{uri:pathToFileURL(fx.project).href}]};
+    });
+    try {
+        await client.connect(new StdioClientTransport({command:process.execPath,args:[BIN],stderr:"pipe"}));
+        const result = await client.callTool({name:"analyze_file",arguments:{path:"server.js"}},undefined,{timeout:12000});
+        assert.equal(result.isError,true);
+        assert.match(result.content[0].text,/MCP roots request did not complete/);
+        stalled = false;
+        assert.equal((await call(client,"analyze_file",{path:"server.js"})).isError,undefined);
+        assert.equal((await call(client,"analyze_directory",{})).isError,undefined);
+    } finally {await client.close(); fx.cleanup();}
+});
+
+test("setup and audit configuration refuse textual network folders before touching disk", () => {
+    const fs = require("fs");
+    const { validateProject } = require("../src/setup");
+    const { normalizeAuditDir, assertOutsideProjects } = require("../src/auditLog");
+    const calls = [];
+    const originals = {realpathSync:fs.realpathSync,statSync:fs.statSync};
+    fs.realpathSync = (p) => { calls.push(p); throw new Error("touched filesystem"); };
+    fs.statSync = (p) => { calls.push(p); throw new Error("touched filesystem"); };
+    try {
+        const remote = "//offline.invalid/share";
+        assert.throws(()=>validateProject(remote,{}),/network path/);
+        assert.throws(()=>normalizeAuditDir(remote),/network path/);
+        assert.throws(()=>assertOutsideProjects(remote,[]),/network path/);
+    } finally { Object.assign(fs,originals); }
+    assert.deepEqual(calls,[]);
+});

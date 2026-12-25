@@ -14,6 +14,7 @@ const { AuditLogError, defaultAuditDir, normalizeAuditDir, assertOutsideProjects
 const { readConfig, validateProject, SetupError, hasServerEntry, sameFile } = require("./setup");
 const { createExcluder, ExcludeError } = require("./exclude");
 const { SKIP_DIRS } = require("./analyze");
+const { localFolderPath, AccessError } = require("./paths");
 const { describeExcluded } = require("./excludeReport");
 
 const BIN = path.join(__dirname, "..", "bin", "sentinel-ir-mcp.js");
@@ -547,7 +548,13 @@ function checkConfig(client, file, explicit, project, add, platform, env, setupF
     }
     const resolved = [];
     for (const f of folders) {
-        const real = f === WORKSPACE_VAR ? project : path.resolve(f);
+        let real;
+        try { real = f === WORKSPACE_VAR ? project : path.resolve(localFolderPath(f)); }
+        catch (e) {
+            if (!(e instanceof AccessError)) throw e;
+            add("fail", `${client}.folder`, `${label}: ${e.message}`, "Use an absolute local project folder.");
+            continue;
+        }
         let isDir = false;
         try { isDir = fs.statSync(real).isDirectory(); } catch { /* reported below */ }
         if (isDir) resolved.push(real);
@@ -643,7 +650,15 @@ async function runDoctor(opts, io) {
     io = { ...io, globalDirs: () => globals || (globals = globalDirs(io.env, io.platform, io.execPath || process.execPath, io.npmPrefix)) };
     const checks = [];
     const add = (status, id, message, fix) => checks.push(fix ? { status, id, message, fix } : { status, id, message });
-    const project = path.resolve(io.cwd, opts.project || ".");
+    let project;
+    try { project = path.resolve(io.cwd, localFolderPath(opts.project || ".")); }
+    catch (e) {
+        if (!(e instanceof AccessError)) throw e;
+        add("fail", "project", e.message, "Pass an existing local folder with --project.");
+        if (opts.json) io.stdout.write(JSON.stringify({ok:false, checks},null,2)+"\n");
+        else io.stdout.write(`[FAIL] ${checks[0].message}\n       -> ${checks[0].fix}\n`);
+        return 1;
+    }
     // setup refuses a disk root or the home folder; its hint then names a project.
     let refused = false;
     try { validateProject(project, io.env); } catch (e) { refused = e instanceof SetupError && e.message.startsWith("Refusing"); }
