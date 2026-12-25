@@ -47,7 +47,7 @@ function resolveAllowed(requested, roots, excluder) {
 // path may be swapped for a symlink between the check and the read. The open
 // handle must be a regular file whose inode is the one now found at a real
 // path inside the allowed folders, and at most maxFileBytes are read.
-async function readInside(full, roots, maxFileBytes, label, excluder = NONE, onRead = null) {
+async function readInside(full, roots, maxFileBytes, label, excluder = NONE, onRead = null, onDecodeProblem = null) {
     let handle;
     try {
         handle = await fs.open(full, OPEN_FLAGS);
@@ -87,31 +87,42 @@ async function readInside(full, roots, maxFileBytes, label, excluder = NONE, onR
         if (length === buffer.length) throw new AccessError(`Access denied: ${label} changed while it was being read`);
         // The audit log records which bytes were read, never the bytes.
         if (onRead) onRead(createHash("sha256").update(buffer.subarray(0, length)).digest("hex"));
-        return decode(buffer.subarray(0, length), label);
+        const { text, problem } = decode(buffer.subarray(0, length));
+        if (problem && onDecodeProblem) onDecodeProblem(problem);
+        return text;
     } finally {
         await handle.close();
     }
 }
 
 // UTF-16 with a byte order mark (Windows editors, PowerShell) would read as
-// broken code in UTF-8. Never silently replace invalid bytes or truncate an
-// incomplete code unit: that can make a corrupted file look fully analyzed.
-function decode(bytes, label) {
+// broken code in UTF-8. Bytes that are not valid text are still analyzed (with
+// U+FFFD in their place), so one stray byte cannot hide a file from the risk
+// counts; the result is marked incomplete instead of complete.
+function decode(bytes) {
     let encoding = "utf-8";
     if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
     if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
-    // Preserve UTF-8 BOM behavior; strip only the explicit UTF-16 BOM.
     const input = encoding === "utf-8" ? bytes : bytes.subarray(2);
     let text;
+    let problem = null;
     try {
         text = new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(input);
     } catch {
-        throw new AccessError(`Invalid text encoding: ${label} is not valid ${encoding}; file not analyzed`);
+        text = new TextDecoder(encoding, { ignoreBOM: true }).decode(input);
+        problem = `not valid ${encoding.toUpperCase()} text; invalid bytes were read as U+FFFD`;
     }
-    // Like the PWA file reader, refuse binary-looking decoded text. Test
-    // after decoding so ordinary UTF-16 ASCII source bytes remain supported.
-    if (text.includes("\0")) throw new AccessError(`Binary-looking text: ${label} contains a NUL character; file not analyzed`);
-    return text;
+    if (!problem && text.includes("\0")) problem = "contains a NUL character (binary-looking text)";
+    return { text, problem };
+}
+
+// A file whose bytes were not all valid text is never reported as complete.
+function markDecodeProblem(ir, problem) {
+    if (!problem) return ir;
+    const note = `Text encoding: ${problem}`;
+    ir.analysisStatus = "incomplete";
+    ir.facts = { ...ir.facts, parseError: ir.facts?.parseError ? `${note}; ${ir.facts.parseError}` : note };
+    return ir;
 }
 
 function realNative(p) {
@@ -169,12 +180,13 @@ async function analyzeFile(requested, roots, { maxFileBytes, excluder = NONE, ha
         throw new AccessError(`File too large: ${requested} is ${stat.size} bytes, limit is ${maxFileBytes}`);
     }
     let sha256 = null;
+    let problem = null;
     const code = await readInside(real, roots, maxFileBytes, requested, excluder, (h) => {
         sha256 = h;
         if (hashes) hashes.set(display, h);
-    });
+    }, (p) => { problem = p; });
     // The hash of the exact bytes analyzed: compare it before acting on the file.
-    return { ...(await analyzeShown(code, real, display)), sha256 };
+    return { ...markDecodeProblem(await analyzeShown(code, real, display), problem), sha256 };
 }
 
 // Breadth-first, sorted walk. Symlinks are never followed; node_modules, .git,
@@ -354,8 +366,10 @@ async function analyzeDirectory(
         // One file that cannot be read or analyzed must not hide the others.
         let ir;
         let hash = null;
+        let problem = null;
         try {
-            ir = await analyzeShown(await readInside(full, [root], maxFileBytes, rel, excluder, (h) => { hash = h; }), full, rel);
+            const code = await readInside(full, [root], maxFileBytes, rel, excluder, (h) => { hash = h; }, (p) => { problem = p; });
+            ir = markDecodeProblem(await analyzeShown(code, full, rel), problem);
             if (hashes) hashes.set(rel, hash);
         } catch (err) {
             if (err instanceof ExcludedError) {

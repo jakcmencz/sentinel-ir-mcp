@@ -87,4 +87,4 @@ The smoke client creates its own temporary synthetic project, launches the selec
 
 The direct local Node/stdio protocol has been tested. The sample LM Studio and Ollama host instructions follow their documented configuration; this guide is not a performance benchmark or a claim that every local model reliably selects tools. A client may add its own network or sign-in requirements. Keep those claims separate.
 
-The GitHub mirror contains newer offline doctor/root-handling changes than some published npm artifacts that share version 0.5.26. If your installed doctor does not recognize `--offline` or the direct entry, test the actual tools with the protocol smoke/client rather than expecting an npm registry/cache check to work disconnected.
+`doctor --offline` and the direct Node entry check need sentinel-ir-mcp 0.5.28 or newer. With an older installed copy, test the actual tools with the protocol smoke test above.

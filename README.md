@@ -67,17 +67,11 @@ source only of the files that matter.
   copied into an ordinary variable name is not recognized.
 - A file that does not parse cleanly (including JSX in a `.ts` file) is
   `incomplete`, and a low risk there is not evidence of safety.
-- File admission matches the PWA's conservative text-only policy: malformed
-  UTF-8, malformed BOM-marked UTF-16 (including a trailing partial code unit)
-  and decoded NUL characters are refused, not silently replaced or truncated.
-  Valid UTF-8 (including a BOM and an explicitly encoded U+FFFD replacement
-  character) and valid BOM-marked UTF-16 LE/BE remain supported. A decoded
-  NUL may be legal in some source literals, but binary-looking input is
-  deliberately refused to avoid misleading coverage. `analyze_file` returns
-  an error; `analyze_directory` lists these paths in `skipped.unreadable`.
-  They contribute neither to `analyzed` nor to `incomplete` or risk counts.
-  Earlier releases could count corrupted input as analyzed; review skipped
-  files separately.
+- A file whose bytes are not valid text (malformed UTF-8, a broken BOM-marked
+  UTF-16 file, or a NUL character) is still analyzed, with U+FFFD in place of
+  the bad bytes, and marked `incomplete` with a `parseError` starting
+  `Text encoding:`. One stray byte therefore cannot hide a file from the risk
+  counts, and such a file is never reported as `complete`.
 - What is detected in Python and Rust (and what is not) is in the
   [sentinel-ir README](https://gitlab.com/jakubrojicek11/sentinel-ir#python).
 
@@ -85,43 +79,20 @@ source only of the files that matter.
 
 Older versions: [CHANGELOG.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/CHANGELOG.md).
 
-**0.5.27** uses `sentinel-ir` 0.5.30 (0.5.28 and 0.5.29 add credential theft checks):
-- `analyze_file` and `analyze_directory` read CI pipelines:
-  `.gitlab-ci.yml`, `.github/workflows/*.yml`, `.circleci/config.yml`,
-  `azure-pipelines.yml`, `bitbucket-pipelines.yml`,
-  `.buildkite/pipeline.yml` and `Jenkinsfile`. They are checked with text
-  patterns only (`incomplete`): `${{ toJSON(secrets) }}`, a token in a DNS
-  query, `curl … | sh` and a token sent over `nc` are `critical`, a token
-  encoded into the log is `high`, a token in `curl` (deploy login) is
-  `medium` as `secret_to_network`. `analyze_directory` now enters `.github`,
-  `.circleci` and `.buildkite` (in any letter case, e.g. `.GitHub` on macOS
-  and Windows); other hidden folders are still skipped.
-- A known credential file (`.npmrc`, `~/.ssh/id_rsa`, `~/.aws/credentials`,
-  `.docker/config.json`, `.kube/config`, MCP and Claude configs and others)
-  read and a network call in the same file are `critical`
-  (`credential_exfiltration`); the read alone is `medium`
-  (`credential_read`). A secret in a DNS query is `critical`
-  (`dns_exfiltration`). The folder summary names these signals. JS/TS,
-  Python, Rust and scripts; a path built from many pieces is still
-  recognized. The server never opens credential files and returns only the
-  file name the code uses.
-- `operations` lists `outboundNetwork` (HTTP, DNS, sockets, e-mail) next to
-  `outboundHttp`, which stays for compatibility.
-- Scripts: `yq eval` (YAML only) is no longer `critical`, and a `critical`
-  script always names why in `forbidden` (`eval`, `process_spawn`); before,
-  `eval "$(ssh-agent -s)"` was `critical` with an empty `forbidden`.
-
-**0.5.26** uses `sentinel-ir` 0.5.26:
-- A local `const location` that holds text, a number or a new object is
-  not the page address: `const location = String(x);
-  location.replace(document.cookie, "")` is no longer `critical`
-  (`browser_exfiltration`). `const location = window.location`,
-  `document.location`, a fallback (`a || window.location`), a `let`, a
-  function parameter, an unknown value, a `location` bound by a
-  `for…of` / `for…in` header and the global `location` still navigate and
-  stay `critical`.
-- Released so that `npx`, global installs and lockfiles get the analyzer
-  fix; tools, inputs and output are unchanged.
+**0.5.28** works fully offline (thanks to the offline-agent work from the GitHub side):
+- `doctor --offline` skips npm registry, cache and policy checks and
+  recognizes a direct local Node entry
+  (`node …/sentinel-ir-mcp/bin/sentinel-ir-mcp.js <project>`); it still starts
+  only its own server and never runs a command from a config.
+  `--client vscode --config <file>` checks an explicit VS Code `servers` file.
+  See [LOCAL-AGENTS.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/LOCAL-AGENTS.md)
+  for LM Studio / Ollama and `scripts/offline-agent-smoke.cjs`.
+- Explicit folders never fall back to client roots, even if they disappear;
+  a roots request is bounded to 5 s; network-share paths and remote file URIs
+  are refused before any file system call.
+- `analyze_code` refuses code larger than the file size limit.
+- A file with invalid UTF-8/UTF-16 bytes or a NUL character is analyzed and
+  marked `incomplete` (`parseError` starts `Text encoding:`), never `complete`.
 
 ## Tools
 
@@ -246,7 +217,7 @@ This avoids npx entirely; `npx --offline` alone still needs a populated cache.
 The MCP server does not need an internet connection to analyze code, but an
 agent using a cloud AI model still does.
 
-For local model hosts, see the [offline local-agent guide](https://github.com/jakcmencz/sentinel-ir-mcp/blob/main/LOCAL-AGENTS.md)
+For local model hosts, see the [offline local-agent guide](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/LOCAL-AGENTS.md)
 with LM Studio/Ollama configuration, a tool-first system instruction and a
 model-independent stdio smoke test.
 
@@ -449,8 +420,7 @@ server through `cmd`). Then read it with `log --dir <folder>`.
   result (risk, `analysisStatus`, file counts, up to 20 `critical`/`high` file
   paths of a folder) or why it was refused (`excluded`, `outside`,
   `not-found`, `too-large`, `hardlink`, `symlink`, `unsupported`,
-  `not-a-file`, `not-a-folder`, `url`, `no-folders`, `invalid-encoding`,
-  `binary-text`), and the duration. A line when the server starts.
+  `not-a-file`, `not-a-folder`, `url`, `no-folders`), and the duration. A line when the server starts.
   Since 0.5.21 the line is on disk before the agent gets the answer.
 - **Which version of a file (0.4.5):** for every file the server read, the
   SHA-256 of the exact bytes it analyzed: `sha256` for `analyze_file`; for

@@ -3,6 +3,21 @@
 Release notes of `sentinel-ir-mcp`, newest first. Each version is on npm:
 `https://www.npmjs.com/package/sentinel-ir-mcp/v/<version>`.
 
+**0.5.28** works fully offline (thanks to the offline-agent work from the GitHub side):
+- `doctor --offline` skips npm registry, cache and policy checks and
+  recognizes a direct local Node entry
+  (`node …/sentinel-ir-mcp/bin/sentinel-ir-mcp.js <project>`); it still starts
+  only its own server and never runs a command from a config.
+  `--client vscode --config <file>` checks an explicit VS Code `servers` file.
+  See [LOCAL-AGENTS.md](https://gitlab.com/jakubrojicek11/sentinel-ir-mcp/-/blob/main/LOCAL-AGENTS.md)
+  for LM Studio / Ollama and `scripts/offline-agent-smoke.cjs`.
+- Explicit folders never fall back to client roots, even if they disappear;
+  a roots request is bounded to 5 s; network-share paths and remote file URIs
+  are refused before any file system call.
+- `analyze_code` refuses code larger than the file size limit.
+- A file with invalid UTF-8/UTF-16 bytes or a NUL character is analyzed and
+  marked `incomplete` (`parseError` starts `Text encoding:`), never `complete`.
+
 **0.5.27** uses `sentinel-ir` 0.5.30 (0.5.28 and 0.5.29 add credential theft checks):
 - `analyze_file` and `analyze_directory` read CI pipelines:
   `.gitlab-ci.yml`, `.github/workflows/*.yml`, `.circleci/config.yml`,

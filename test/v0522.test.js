@@ -173,32 +173,36 @@ test("UTF-16 files with a byte order mark are read as text", async () => {
         }
         const invalid = ["odd-be.js", "odd-le.js", "bad-utf8.js", "bad-surrogate.js"];
         for (const f of invalid) {
-            const result = await call(c.client, "analyze_file", { path: f });
-            assert.equal(result.isError, true, f);
-            assert.match(result.text, /Invalid text encoding/);
+            const ir = JSON.parse((await call(c.client, "analyze_file", { path: f })).text);
+            assert.equal(ir.analysisStatus, "incomplete", f);
+            assert.match(ir.facts.parseError, /^Text encoding: not valid UTF-(8|16LE|16BE) text/, f);
+            assert.match(ir.sha256, /^[0-9a-f]{64}$/, f);
         }
+        const odd = JSON.parse((await call(c.client, "analyze_file", { path: "odd-be.js" })).text);
+        assert.equal(odd.world.risk, "critical", "a stray byte does not hide what the rest of the file does");
         const valid = await call(c.client, "analyze_file", { path: "valid-replacement.js" });
         assert.equal(JSON.parse(valid.text).analysisStatus, "complete");
         const bom = JSON.parse((await call(c.client, "analyze_file", { path: "utf8-bom.js" })).text);
         assert.equal(bom.analysisStatus, "complete");
         assert.equal(bom.sha256, require("node:crypto").createHash("sha256").update(utf8bom).digest("hex"));
         for (const f of ["nul.rs", "nul-utf16.js"]) {
-            const result = await call(c.client, "analyze_file", { path: f });
-            assert.equal(result.isError, true, f);
-            assert.match(result.text, /Binary-looking text/);
+            const ir = JSON.parse((await call(c.client, "analyze_file", { path: f })).text);
+            assert.equal(ir.analysisStatus, "incomplete", f);
+            assert.match(ir.facts.parseError, /^Text encoding: contains a NUL character/, f);
             invalid.push(f);
         }
         const directory = JSON.parse((await call(c.client, "analyze_directory", {})).text);
         for (const f of invalid) {
-            assert(directory.skipped.unreadable.includes(f), f);
-            assert(!directory.files.some(entry => entry.path === f), f);
+            assert(!directory.skipped.unreadable.includes(f), f);
+            assert(directory.incomplete.includes(f), f);
+            assert.match(directory.files.find(entry => entry.path === f).parseError, /^Text encoding: /, f);
         }
+        assert(!directory.incomplete.includes("utf8-bom.js") && !directory.incomplete.includes("valid-replacement.js"));
         const events = fs.readdirSync(auditDir).filter(f => f.endsWith(".jsonl"))
             .flatMap(f => fs.readFileSync(path.join(auditDir, f), "utf8").trim().split("\n").map(line => JSON.parse(line)));
         for (const f of invalid) {
             const event = events.find(e => e.tool === "analyze_file" && e.path === f);
-            assert.equal(event.ok, false, f);
-            assert.equal(event.reason, f.startsWith("nul") ? "binary-text" : "invalid-encoding", f);
+            assert.equal(event.ok, true, f);
         }
     } finally { await c.close(); fx.cleanup(); }
 });

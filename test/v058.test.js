@@ -87,8 +87,6 @@ test("the log names hard-link, symlink and unsupported refusals in short words",
     assert.equal(line("hardlink"), "REFUSED file h.js: file has several hard links");
     assert.equal(line("symlink"), "REFUSED file h.js: symlink");
     assert.equal(line("unsupported"), "REFUSED file h.js: unsupported file type");
-    assert.equal(line("invalid-encoding"), "REFUSED file h.js: invalid text encoding");
-    assert.equal(line("binary-text"), "REFUSED file h.js: binary-looking text (NUL character)");
 });
 
 test("log | head: a closed pipe ends the command quietly", async () => {
