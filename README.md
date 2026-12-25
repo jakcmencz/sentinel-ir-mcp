@@ -340,6 +340,12 @@ Any MCP client that starts stdio servers works with
 Without folder arguments the server uses the client's
 [MCP roots](https://modelcontextprotocol.io/specification/latest/client/roots)
 if the client offers them; if it offers none, only `analyze_code` works.
+A roots request is bounded to five seconds, so a client that stops responding
+does not leave file analysis waiting for the SDK's full default timeout.
+Retry the call or start with an explicit local project folder. Explicit folder
+arguments never fall back to client roots, even if those folders disappear.
+Remote file URIs and textual network-share roots are refused before filesystem
+access; offline operation assumes a locally available filesystem.
 
 ### Excluding files
 

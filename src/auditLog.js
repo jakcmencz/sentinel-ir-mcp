@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { homeOf } = require("./clients");
+const { localFolderPath, AccessError } = require("./paths");
 
 // An optional record, for the user, of what the agent asked this server for.
 // One JSON object per line in one file per local day; never any source code.
@@ -42,7 +43,8 @@ function normalizeAuditDir(raw) {
     const dir = raw.trim();
     if (UNSAFE_DIR.test(dir)) throw new AuditLogError(`audit log folder "${raw}" contains a character that is not allowed (" & | < > ^ % !)`);
     if (!path.isAbsolute(dir)) throw new AuditLogError(`audit log folder "${raw}" must be a full path, e.g. ${process.platform === "win32" ? "C:\\logs\\sentinel" : "/home/me/logs"}`);
-    return path.resolve(dir);
+    try { return path.resolve(localFolderPath(dir)); }
+    catch (e) { if (e instanceof AccessError) throw new AuditLogError(e.message); throw e; }
 }
 
 function isInside(child, parent) {
@@ -66,7 +68,10 @@ function realOrResolved(p) {
 // A log inside the project could be committed or read by the agent.
 function assertOutsideProjects(dir, projects, caseInsensitive = process.platform === "win32" || process.platform === "darwin") {
     const fold = (p) => (caseInsensitive ? p.toLowerCase() : p);
-    const real = fold(realOrResolved(dir));
+    let local;
+    try { local = localFolderPath(dir); }
+    catch (e) { if (e instanceof AccessError) throw new AuditLogError(e.message); throw e; }
+    const real = fold(realOrResolved(local));
     for (const project of projects) {
         if (isInside(real, fold(realOrResolved(project)))) {
             throw new AuditLogError(`the audit log folder ${dir} is inside the project folder ${project}; pick a folder outside it`);
