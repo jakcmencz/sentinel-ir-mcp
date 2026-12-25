@@ -154,15 +154,52 @@ test("UTF-16 files with a byte order mark are read as text", async () => {
     const code = 'require("child_process").exec("ls");\n';
     fs.writeFileSync(path.join(fx.project, "le.js"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(code, "utf16le")]));
     fs.writeFileSync(path.join(fx.project, "be.js"), Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(code, "utf16le").swap16()]));
-    fs.writeFileSync(path.join(fx.project, "odd.js"), Buffer.from([0xfe, 0xff, 0x00]));
-    const c = await connect({ roots: [fx.project] });
+    fs.writeFileSync(path.join(fx.project, "odd-be.js"), Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(code, "utf16le").swap16(), Buffer.from([0x00])]));
+    fs.writeFileSync(path.join(fx.project, "odd-le.js"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(code, "utf16le"), Buffer.from([0x00])]));
+    fs.writeFileSync(path.join(fx.project, "bad-utf8.js"), Buffer.concat([Buffer.from("const x = 1; // "), Buffer.from([0xc3, 0x28])]));
+    fs.writeFileSync(path.join(fx.project, "bad-surrogate.js"), Buffer.from([0xff, 0xfe, 0x00, 0xd8]));
+    const utf8bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("const value = 1;")]);
+    fs.writeFileSync(path.join(fx.project, "utf8-bom.js"), utf8bom);
+    fs.writeFileSync(path.join(fx.project, "nul.rs"), 'fn main(){ let x="hello\0world"; }');
+    fs.writeFileSync(path.join(fx.project, "nul-utf16.js"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("const n = 1; //\0", "utf16le")]));
+    fs.writeFileSync(path.join(fx.project, "valid-replacement.js"), 'const text = "�";');
+    const auditDir = path.join(fx.base, "audit");
+    const c = await connect({ roots: [fx.project], auditDir });
     try {
         for (const f of ["le.js", "be.js"]) {
             const ir = JSON.parse((await call(c.client, "analyze_file", { path: f })).text);
             assert.equal(ir.analysisStatus, "complete", f);
             assert.equal(ir.world.risk, "critical", f);
         }
-        assert.equal((await call(c.client, "analyze_file", { path: "odd.js" })).isError, undefined, "odd length does not throw");
+        const invalid = ["odd-be.js", "odd-le.js", "bad-utf8.js", "bad-surrogate.js"];
+        for (const f of invalid) {
+            const result = await call(c.client, "analyze_file", { path: f });
+            assert.equal(result.isError, true, f);
+            assert.match(result.text, /Invalid text encoding/);
+        }
+        const valid = await call(c.client, "analyze_file", { path: "valid-replacement.js" });
+        assert.equal(JSON.parse(valid.text).analysisStatus, "complete");
+        const bom = JSON.parse((await call(c.client, "analyze_file", { path: "utf8-bom.js" })).text);
+        assert.equal(bom.analysisStatus, "complete");
+        assert.equal(bom.sha256, require("node:crypto").createHash("sha256").update(utf8bom).digest("hex"));
+        for (const f of ["nul.rs", "nul-utf16.js"]) {
+            const result = await call(c.client, "analyze_file", { path: f });
+            assert.equal(result.isError, true, f);
+            assert.match(result.text, /Binary-looking text/);
+            invalid.push(f);
+        }
+        const directory = JSON.parse((await call(c.client, "analyze_directory", {})).text);
+        for (const f of invalid) {
+            assert(directory.skipped.unreadable.includes(f), f);
+            assert(!directory.files.some(entry => entry.path === f), f);
+        }
+        const events = fs.readdirSync(auditDir).filter(f => f.endsWith(".jsonl"))
+            .flatMap(f => fs.readFileSync(path.join(auditDir, f), "utf8").trim().split("\n").map(line => JSON.parse(line)));
+        for (const f of invalid) {
+            const event = events.find(e => e.tool === "analyze_file" && e.path === f);
+            assert.equal(event.ok, false, f);
+            assert.equal(event.reason, f.startsWith("nul") ? "binary-text" : "invalid-encoding", f);
+        }
     } finally { await c.close(); fx.cleanup(); }
 });
 
