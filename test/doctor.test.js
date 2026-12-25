@@ -812,3 +812,12 @@ test("offline doctor can inspect explicit VS Code JSON without running its confi
         assert.doesNotMatch(byId(report,"audit")[0].message,/npx/);
     } finally {sb.cleanup();}
 });
+
+test("offline doctor refuses an explicitly remote project before reading it", async () => {
+    const sb = sandbox();
+    try {
+        const {code, report} = await doctorJson(sb,["--offline","--project","//offline.invalid/share"]);
+        assert.equal(code,1);
+        assert.match(byId(report,"project")[0].message,/network path/);
+    } finally {sb.cleanup();}
+});

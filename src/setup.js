@@ -8,6 +8,7 @@ const { AuditLogError, defaultAuditDir, normalizeAuditDir, assertOutsideProjects
 const { createExcluder, ExcludeError } = require("./exclude");
 const { describeExcluded } = require("./excludeReport");
 const { SKIP_DIRS } = require("./analyze");
+const { localFolderPath, AccessError } = require("./paths");
 
 class SetupError extends Error {}
 
@@ -23,8 +24,9 @@ function realpathOr(p) {
 function validateProject(dir, env) {
     let real;
     try {
-        real = fs.realpathSync(path.resolve(dir));
-    } catch {
+        real = fs.realpathSync(path.resolve(localFolderPath(dir)));
+    } catch (e) {
+        if (e instanceof AccessError) throw new SetupError(e.message);
         throw new SetupError(`Project folder not found: ${dir}`);
     }
     if (!fs.statSync(real).isDirectory()) throw new SetupError(`Not a folder: ${dir}`);

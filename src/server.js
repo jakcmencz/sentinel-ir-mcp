@@ -20,6 +20,8 @@ const DEFAULT_LIMITS = Object.freeze({
     hardMaxFiles: 500
 });
 
+const ROOTS_TIMEOUT_MS = 5000;
+
 const READ_ONLY = Object.freeze({
     readOnlyHint: true,
     destructiveHint: false,
@@ -124,6 +126,7 @@ function createServer(options = {}) {
         maxFiles: options.maxFiles ?? DEFAULT_LIMITS.maxFiles,
         timeBudgetMs: Math.min(options.timeBudgetMs ?? DEFAULT_LIMITS.timeBudgetMs, DEFAULT_LIMITS.hardMaxTimeBudgetMs)
     };
+    const explicitRoots = Boolean(options.roots?.length);
     const fixedRoots = canonicalRoots(options.roots || []);
     const auditLog = options.auditLog || createAuditLog({ dir: options.auditDir });
 
@@ -149,14 +152,19 @@ function createServer(options = {}) {
 
     // Folders given on the command line win. Otherwise ask the client for its
     // MCP roots on every call (they can change while the session runs).
-    async function allowedRoots() {
-        if (fixedRoots.length) return fixedRoots;
+    async function allowedRoots(signal) {
+        // An explicitly configured folder may have disappeared while starting.
+        // Never widen permissions to client roots just because all were lost.
+        if (explicitRoots) {
+            if (!fixedRoots.length) throw new AccessError("No allowed folders: the explicitly configured project folders are unavailable. Restart with an existing local folder.");
+            return fixedRoots;
+        }
         if (!server.server.getClientCapabilities()?.roots) return [];
         try {
-            const { roots } = await server.server.listRoots();
+            const { roots } = await server.server.listRoots(undefined, { timeout: ROOTS_TIMEOUT_MS, signal });
             return rootsFromUris(roots);
         } catch {
-            return [];
+            throw new AccessError("No allowed folders: the client's MCP roots request did not complete. Retry or start with an explicit project folder.");
         }
     }
 
@@ -198,9 +206,9 @@ function createServer(options = {}) {
             path: z.string().min(1).describe("File path, absolute or relative to an allowed folder; with several folders pass the full path from analyze_directory")
         },
         annotations: { title: "Analyze a source file or script", ...READ_ONLY }
-    }, async ({ path }) => {
+    }, async ({ path }, extra) => {
         const hashes = auditLog.active ? new Map() : null;
-        return guarded(async () => analyzeFile(path, await allowedRoots(), { ...limits, excluder, hashes }), auditor("analyze_file", { path, hashes }));
+        return guarded(async () => analyzeFile(path, await allowedRoots(extra?.signal), { ...limits, excluder, hashes }), auditor("analyze_file", { path, hashes }));
     });
 
     server.registerTool("analyze_directory", {
@@ -228,9 +236,9 @@ function createServer(options = {}) {
                 .describe("\"summary\" (default): short entries; \"full\": all facts per file, much larger")
         },
         annotations: { title: "Analyze a folder of source files and scripts", ...READ_ONLY }
-    }, async ({ path, max_files, recursive, detail }) => {
+    }, async ({ path, max_files, recursive, detail }, extra) => {
         const hashes = auditLog.active ? new Map() : null;
-        return guarded(async () => analyzeDirectory(path ?? ".", await allowedRoots(), {
+        return guarded(async () => analyzeDirectory(path ?? ".", await allowedRoots(extra?.signal), {
             maxFiles: max_files ?? limits.maxFiles,
             maxFileBytes: limits.maxFileBytes,
             timeBudgetMs: limits.timeBudgetMs,

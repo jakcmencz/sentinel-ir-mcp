@@ -12,6 +12,7 @@ const { normalizePattern, ExcludeError, MAX_PATTERNS } = require("../src/exclude
 const { AuditLogError, defaultAuditDir, normalizeAuditDir, assertOutsideProjects } = require("../src/auditLog");
 const { version } = require("../package.json");
 const { PACKAGE_SPEC } = require("../src/clients");
+const { localFolderPath, AccessError } = require("../src/paths");
 
 const USAGE = `sentinel-ir-mcp ${version} — MCP server for sentinel-ir (JavaScript, TypeScript, Python, Rust; scripts and CI files by text patterns)
 
@@ -86,7 +87,11 @@ function parseArgs(argv) {
         } else if (arg.startsWith("-")) {
             die(`unknown option ${arg}`);
         } else {
-            const dir = path.resolve(arg);
+            let dir;
+            try { dir = path.resolve(localFolderPath(arg)); } catch (e) {
+                if (!(e instanceof AccessError)) throw e;
+                die(e.message);
+            }
             let isDir = false;
             try { isDir = fs.statSync(dir).isDirectory(); } catch { /* reported below */ }
             if (!isDir) die(`not a folder: ${arg}`);

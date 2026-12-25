@@ -100,13 +100,21 @@ function isInside(child, parent) {
     return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
 }
 
+// A root may come from the client, not the user. Reject textual network
+// paths before touching the filesystem (Windows can otherwise try SMB).
+function localFolderPath(requested, platform = process.platform) {
+    const plain = plainPath(requested, platform);
+    if (/^[\\/]{2}/.test(plain)) throw new AccessError(`Not a local folder: ${requested} is a network path`);
+    return plain;
+}
+
 // Allowed roots are canonical (realpath) directories. Anything that does not
 // exist or is not a directory is dropped.
 function canonicalRoots(dirs) {
     const out = [];
     for (const dir of dirs) {
         try {
-            const real = plainPath(realpath(path.resolve(plainPath(dir))));
+            const real = localFolderPath(realpath(path.resolve(localFolderPath(dir))));
             if (fs.statSync(real).isDirectory() && !out.includes(real)) out.push(real);
         } catch {
             // ignore missing roots
@@ -118,9 +126,9 @@ function canonicalRoots(dirs) {
 function rootsFromUris(roots) {
     const dirs = [];
     for (const root of roots || []) {
-        if (typeof root?.uri !== "string" || !root.uri.startsWith("file:")) continue;
+        if (typeof root?.uri !== "string" || !root.uri.startsWith("file://")) continue;
         try {
-            dirs.push(fileURLToPath(root.uri));
+            dirs.push(localFolderPath(root.uri));
         } catch {
             // ignore malformed URIs
         }
@@ -277,6 +285,7 @@ module.exports = {
     ciTarget,
     analysisTarget,
     canonicalRoots,
+    localFolderPath,
     plainPath,
     rootsFromUris,
     resolveInside,
