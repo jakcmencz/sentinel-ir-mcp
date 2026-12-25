@@ -81,7 +81,7 @@ function describe(e) {
         if (Array.isArray(e.top)) for (const f of e.top) if (f) lines.push(`    ${safe(f.risk).padEnd(8)} ${safe(f.path)}${shortHash(f.sha256)}`);
         return lines;
     }
-    const why = e.language === "unknown" ? "unsupported language" : "broken code";
+    const why = e.language === "unknown" ? "text patterns only" : "broken code";
     const incomplete = e.analysisStatus && e.analysisStatus !== "complete" ? ` (incomplete: ${why})` : "";
     return [`${target}: ${safe(e.risk)}${incomplete}${shortHash(e.sha256)}`];
 }

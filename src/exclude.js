@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { CI_DIRS } = require("./paths");
 
 // Exclusions are set by the user when the server starts (--exclude), never by
 // the analyzed project: a repository could otherwise hide its own files.
@@ -120,7 +121,7 @@ function countExcluded(root, excluder, { skipDirs = new Set(), limit = 20000 } =
             if (excluder.matches(rel)) {
                 result.excluded++;
                 if (result.examples.length < 5) result.examples.push(rel + (e.isDirectory() ? "/" : ""));
-            } else if (e.isDirectory() && !skipDirs.has(e.name) && !e.name.startsWith(".")) {
+            } else if (e.isDirectory() && !skipDirs.has(e.name) && (!e.name.startsWith(".") || CI_DIRS.has(e.name.toLowerCase()))) {
                 queue.push(full);
             }
         }
