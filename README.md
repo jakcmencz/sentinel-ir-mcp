@@ -235,6 +235,10 @@ This avoids npx entirely; `npx --offline` alone still needs a populated cache.
 The MCP server does not need an internet connection to analyze code, but an
 agent using a cloud AI model still does.
 
+For local model hosts, see the [offline local-agent guide](https://github.com/jakcmencz/sentinel-ir-mcp/blob/main/LOCAL-AGENTS.md)
+with LM Studio/Ollama configuration, a tool-first system instruction and a
+model-independent stdio smoke test.
+
 From the same local installation, run the doctor without contacting npm:
 
 ```sh
