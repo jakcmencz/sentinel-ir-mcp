@@ -11,6 +11,8 @@
     "bin/",
     "src/",
     "README.md",
+    "LOCAL-AGENTS.md",
+    "scripts/offline-agent-smoke.cjs",
     "CHANGELOG.md",
     "LICENSE",
     "NOTICE",
