@@ -23,6 +23,8 @@ const REASONS = {
     hardlink: "file has several hard links",
     symlink: "symlink",
     unsupported: "unsupported file type",
+    "invalid-encoding": "invalid text encoding",
+    "binary-text": "binary-looking text (NUL character)",
     url: "not a local file path",
     "not-a-file": "not a file",
     "not-a-folder": "not a folder"

@@ -95,6 +95,8 @@ function refusalReason(err) {
     if (m.startsWith("Not a file")) return "not-a-file";
     if (m.startsWith("Not a folder")) return "not-a-folder";
     if (m.startsWith("Ambiguous path")) return "ambiguous";
+    if (m.startsWith("Invalid text encoding")) return "invalid-encoding";
+    if (m.startsWith("Binary-looking text")) return "binary-text";
     if (m.startsWith("code is empty")) return "empty";
     return "refused";
 }

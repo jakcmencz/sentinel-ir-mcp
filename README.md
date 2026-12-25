@@ -67,6 +67,17 @@ source only of the files that matter.
   copied into an ordinary variable name is not recognized.
 - A file that does not parse cleanly (including JSX in a `.ts` file) is
   `incomplete`, and a low risk there is not evidence of safety.
+- File admission matches the PWA's conservative text-only policy: malformed
+  UTF-8, malformed BOM-marked UTF-16 (including a trailing partial code unit)
+  and decoded NUL characters are refused, not silently replaced or truncated.
+  Valid UTF-8 (including a BOM and an explicitly encoded U+FFFD replacement
+  character) and valid BOM-marked UTF-16 LE/BE remain supported. A decoded
+  NUL may be legal in some source literals, but binary-looking input is
+  deliberately refused to avoid misleading coverage. `analyze_file` returns
+  an error; `analyze_directory` lists these paths in `skipped.unreadable`.
+  They contribute neither to `analyzed` nor to `incomplete` or risk counts.
+  Earlier releases could count corrupted input as analyzed; review skipped
+  files separately.
 - What is detected in Python and Rust (and what is not) is in the
   [sentinel-ir README](https://gitlab.com/jakubrojicek11/sentinel-ir#python).
 
@@ -438,7 +449,8 @@ server through `cmd`). Then read it with `log --dir <folder>`.
   result (risk, `analysisStatus`, file counts, up to 20 `critical`/`high` file
   paths of a folder) or why it was refused (`excluded`, `outside`,
   `not-found`, `too-large`, `hardlink`, `symlink`, `unsupported`,
-  `not-a-file`, `not-a-folder`, `url`, `no-folders`), and the duration. A line when the server starts.
+  `not-a-file`, `not-a-folder`, `url`, `no-folders`, `invalid-encoding`,
+  `binary-text`), and the duration. A line when the server starts.
   Since 0.5.21 the line is on disk before the agent gets the answer.
 - **Which version of a file (0.4.5):** for every file the server read, the
   SHA-256 of the exact bytes it analyzed: `sha256` for `analyze_file`; for

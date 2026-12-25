@@ -78,16 +78,16 @@ function assertConsistent(out) {
     }
 }
 
-test("parse failures are counted once, sorted, and add up to analyzed", async () => {
+test("parse failures are counted once, binary text is skipped, counts add up to analyzed", async () => {
     const out = await analyzeDirectory(".", [dir], LIMITS);
     assertConsistent(out);
     const extra = caseSensitive ? 1 : 0;
     assert.deepEqual(out.incomplete, [
-        ...(caseSensitive ? ["B/Broken.ts"] : []), "a/broken.ts", "b/broken.ts", "broken.js", "dialect.ts", "garbage.mjs", "ž/broken.tsx"
+        ...(caseSensitive ? ["B/Broken.ts"] : []), "a/broken.ts", "b/broken.ts", "broken.js", "dialect.ts", "ž/broken.tsx"
     ]);
-    assert.deepEqual(out.statusCounts, { complete: 4, incomplete: 6 + extra });
-    assert.equal(out.analyzed, 10 + extra);
-    assert.deepEqual(out.skipped.unreadable, ["explode.js"]);
+    assert.deepEqual(out.statusCounts, { complete: 4, incomplete: 5 + extra });
+    assert.equal(out.analyzed, 9 + extra);
+    assert.deepEqual(out.skipped.unreadable, ["explode.js", "garbage.mjs"]);
 });
 
 test("the summary is identical across repeated runs", async () => {
@@ -106,11 +106,11 @@ test("a file that cannot be read is listed in skipped.unreadable, not counted", 
     const out = await analyzeDirectory(".", [dir], LIMITS);
     readMock.mock.restore();
     assertConsistent(out);
-    assert.deepEqual(out.skipped.unreadable, ["explode.js", "run.js"]);
+    assert.deepEqual(out.skipped.unreadable, ["explode.js", "garbage.mjs", "run.js"]);
     const extra = caseSensitive ? 1 : 0;
-    assert.equal(out.analyzed, 9 + extra);
+    assert.equal(out.analyzed, 8 + extra);
     assert.equal(out.riskCounts.critical, 0, "the unreadable file is not reported with any risk");
-    assert.deepEqual(out.statusCounts, { complete: 3, incomplete: 6 + extra });
+    assert.deepEqual(out.statusCounts, { complete: 3, incomplete: 5 + extra });
 });
 
 test("max_files truncation keeps counts consistent", async () => {

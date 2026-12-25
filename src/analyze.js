@@ -87,18 +87,31 @@ async function readInside(full, roots, maxFileBytes, label, excluder = NONE, onR
         if (length === buffer.length) throw new AccessError(`Access denied: ${label} changed while it was being read`);
         // The audit log records which bytes were read, never the bytes.
         if (onRead) onRead(createHash("sha256").update(buffer.subarray(0, length)).digest("hex"));
-        return decode(buffer.subarray(0, length));
+        return decode(buffer.subarray(0, length), label);
     } finally {
         await handle.close();
     }
 }
 
 // UTF-16 with a byte order mark (Windows editors, PowerShell) would read as
-// broken code in UTF-8.
-function decode(bytes) {
-    if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString("utf16le");
-    if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2, bytes.length - (bytes.length % 2))).swap16().toString("utf16le");
-    return bytes.toString("utf8");
+// broken code in UTF-8. Never silently replace invalid bytes or truncate an
+// incomplete code unit: that can make a corrupted file look fully analyzed.
+function decode(bytes, label) {
+    let encoding = "utf-8";
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
+    // Preserve UTF-8 BOM behavior; strip only the explicit UTF-16 BOM.
+    const input = encoding === "utf-8" ? bytes : bytes.subarray(2);
+    let text;
+    try {
+        text = new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(input);
+    } catch {
+        throw new AccessError(`Invalid text encoding: ${label} is not valid ${encoding}; file not analyzed`);
+    }
+    // Like the PWA file reader, refuse binary-looking decoded text. Test
+    // after decoding so ordinary UTF-16 ASCII source bytes remain supported.
+    if (text.includes("\0")) throw new AccessError(`Binary-looking text: ${label} contains a NUL character; file not analyzed`);
+    return text;
 }
 
 function realNative(p) {
